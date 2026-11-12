@@ -534,8 +534,8 @@ select.rc-edit{cursor:pointer}
 </div>
 <script>
 /* ===== Schermata di benvenuto =====
-   Su un dispositivo nuovo (nessun dato salvato in questo browser) chiede subito l'accesso con Google,
-   ritrova il backup su Drive e riapre l'app con i dati. Sui dispositivi gia' in uso non compare. */
+   I dati si vedono solo dopo l'accesso con Google: finche' non c'e' una sessione valida (token in sessionStorage,
+   valido circa un'ora) l'app non viene nemmeno avviata. Su un dispositivo senza dati ritrova il backup su Drive. */
 (function(){
   var K={data:'fluentfinance_recupero_v2',schema:'fluentfinance_recupero_schema_v1',up:'fluentfinance_recupero_uploads_v1',ord:'fluentfinance_recupero_folderorder_v1',memo:'fluentfinance_recupero_memo_v1',auth:'fluentfinance_recupero_auth_v1',tok:'fluentfinance_recupero_gtok'};
   var CLIENT_ID='458486401938-231n70j1690ri69dien3rrbcom7rdt17.apps.googleusercontent.com';
@@ -545,12 +545,15 @@ select.rc-edit{cursor:pointer}
   window.__FF_ALLOWED=ALLOWED;
   function lsGet(k){try{return localStorage.getItem(k);}catch(e){return null;}}
   function lsSet(k,v){try{localStorage.setItem(k,v);}catch(e){}}
-  if(lsGet(K.auth)||lsGet(K.data)||lsGet(K.schema))return;
+  function sessOk(){try{var t=JSON.parse(sessionStorage.getItem(K.tok)||'null');return !!(t&&t.t&&t.x>Date.now());}catch(e){return false;}}
+  if(sessOk())return;
+  window.__FF_LOCKED=true;   /* il modulo principale non parte finche' non c'e' l'accesso */
+  var hasLocal=!!(lsGet(K.data)||lsGet(K.schema));
   var G='<svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>';
   var wrap=document.createElement('div');wrap.id='fgGate';wrap.className='fg-gate';
   wrap.innerHTML='<div class="fg-in"><h1 class="fg-h">Benvenuto in <span class="fg-b">Fluent<b>Finance</b></span> <span style="white-space:nowrap">- RecuperoCrediti</span></h1>'
     +'<div class="fg-card"><div class="fg-lab">Accesso</div>'
-    +'<p class="fg-p">Accedi con il tuo account Google per ritrovare i tuoi dati su qualsiasi dispositivo.</p>'
+    +'<p class="fg-p">Accedi con il tuo account Google per vedere i tuoi dati.</p>'
     +'<button type="button" class="fg-btn" id="fgBtn">'+G+'<span>Accedi con Google</span></button>'
     +'<div class="fg-hint" id="fgHint"></div>'
     +'<button type="button" class="fg-skip" id="fgSkip" hidden>Continua senza ripristinare i dati</button>'
@@ -559,7 +562,7 @@ select.rc-edit{cursor:pointer}
   function el(id){return document.getElementById(id);}
   function hint(m,kind){var h=el('fgHint');h.textContent=m||'';h.className='fg-hint'+(m?' on':'')+(kind?' '+kind:'');}
   var tc=null,token=null,email=null,expires=3600;
-  function close(){if(wrap.parentNode)wrap.parentNode.removeChild(wrap);if(window.__ffAdopt&&token)window.__ffAdopt(token,email);}
+  function enter(){lsSet(K.auth,email||'ospite');location.reload();}   /* ricarica: ora la sessione e' valida e l'app parte */
   function loadGis(cb){
     if(window.google&&window.google.accounts&&window.google.accounts.oauth2)return cb();
     var s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.async=true;s.defer=true;
@@ -581,13 +584,14 @@ select.rc-edit{cursor:pointer}
     if(sn.memo&&typeof sn.memo==='object')lsSet(K.memo,JSON.stringify(sn.memo));
     return true;}
   function restore(){
+    if(hasLocal){hint('Accesso eseguito. Apro l’app…','ok');setTimeout(enter,300);return;}
     hint('Accesso eseguito. Cerco i tuoi dati su Drive…','ok');
     drive('https://www.googleapis.com/drive/v3/files?q='+encodeURIComponent("name='"+FILE+"' and trashed=false")+'&spaces=drive&fields=files(id)&pageSize=1')
     .then(function(j){var f=(j.files||[])[0];
-      if(!f){lsSet(K.auth,email);close();return;}
+      if(!f){enter();return;}
       return drive('https://www.googleapis.com/drive/v3/files/'+f.id+'?alt=media').then(function(sn){
-        var ok=apply(sn);lsSet(K.auth,email);
-        if(ok){hint('Dati ritrovati. Apro l’app…','ok');setTimeout(function(){location.reload();},400);}else close();});})
+        var ok=apply(sn);
+        if(ok){hint('Dati ritrovati. Apro l’app…','ok');setTimeout(enter,400);}else enter();});})
     .catch(function(e){hint('Non riesco a leggere i dati da Drive: '+(e&&e.message||e)+'. Riprova.','err');el('fgSkip').hidden=false;el('fgBtn').disabled=false;});}
   function onToken(r){
     el('fgBtn').disabled=false;
@@ -601,12 +605,13 @@ select.rc-edit{cursor:pointer}
         token=null;el('fgBtn').disabled=false;hint('Questo account ('+(em||'sconosciuto')+') non è autorizzato. Usa uno degli account abilitati.','err');return;}
       email=em;
       try{sessionStorage.setItem(K.tok,JSON.stringify({t:token,e:em,x:Date.now()+(expires-60)*1000}));}catch(e){}
+      if(!sessOk()){token=null;el('fgBtn').disabled=false;hint('Il browser blocca la sessione (navigazione privata o cookie disattivati): non posso aprire l’app.','err');return;}
       restore();})
     .catch(function(){el('fgBtn').disabled=false;hint('Impossibile verificare l’account. Riprova.','err');});}
   el('fgBtn').onclick=function(){
     if(!tc){hint('Sto preparando l’accesso a Google… riprova tra un istante.');return;}
     hint('');tc.requestAccessToken({prompt:'select_account'});};
-  el('fgSkip').onclick=function(){lsSet(K.auth,email||'ospite');close();};
+  el('fgSkip').onclick=enter;
   loadGis(ready);
 })();
 </script>
@@ -618,6 +623,7 @@ select.rc-edit{cursor:pointer}
    Matching: normalizzazione + sottostringa / token-subset; ambiguità → "Da verificare".
 ============================================================ */
 (function(){
+  if(window.__FF_LOCKED)return;   /* nessun dato viene letto o mostrato prima dell'accesso con Google */
   const LS='fluentfinance_recupero_v2';const LS_SCHEMA='fluentfinance_recupero_schema_v1';function loadSchema(){try{const s=localStorage.getItem(LS_SCHEMA);if(s){const p=JSON.parse(s);if(p&&Object.keys(p).length)return p;}}catch(e){}try{if(localStorage.getItem(LS)){const legacy={NSA:{label:'NSA srl',cols:[['status','Stato'],['date','Ultimo contatto'],['note','Note']]},Sanitech:{label:'Sanitech srl',cols:[['status','Stato'],['date','Ultimo contatto'],['note','Note']]},SanitechCoop:{label:'Soc Coop Sanitech ARL',cols:[['status','Stato'],['date','Ultimo contatto'],['note','Note']]}};localStorage.setItem(LS_SCHEMA,JSON.stringify(legacy));return legacy;}}catch(e){}return null;}function saveSchema(s){try{localStorage.setItem(LS_SCHEMA,JSON.stringify(s));}catch(e){}}function renderOnboarding(){const wrap=document.createElement('div');wrap.style.cssText='position:fixed;inset:0;background:#0F1828;display:flex;align-items:center;justify-content:center;z-index:9999;font-family:Inter,sans-serif;padding:20px';wrap.innerHTML=`<div style="background:#FFFFFF;border-radius:16px;padding:36px 32px;max-width:460px;width:100%;box-shadow:0 20px 60px rgba(0,0,0,.4)"><div style="font-family:'Space Grotesk',sans-serif;font-size:22px;font-weight:700;color:#0F1828;margin-bottom:6px">Fluent<span style="color:#3FD6A7">Finance</span></div><div style="font-size:14px;color:#62708A;margin-bottom:22px;line-height:1.5">Benvenuto! Prima di iniziare, inserisci il nome della tua azienda (puoi aggiungerne altre in seguito).</div><div id="obList"></div><button type="button" id="obAdd" style="background:none;border:1px dashed #D7DEEA;color:#0F876B;border-radius:9px;padding:8px 12px;font-size:12.5px;cursor:pointer;margin-top:4px;width:100%">+ Aggiungi un'altra azienda</button><div id="obErr" style="color:#C0473A;font-size:12.5px;margin-top:10px;display:none"></div><button type="button" id="obGo" style="background:#0F876B;color:#fff;border:0;border-radius:10px;padding:12px 16px;font-size:14px;font-weight:600;cursor:pointer;margin-top:18px;width:100%">Inizia</button></div>`;document.body.appendChild(wrap);const list=wrap.querySelector('#obList');function addRow(){const row=document.createElement('input');row.type='text';row.placeholder='Nome azienda';row.className='ob-row';row.style.cssText='display:block;width:100%;padding:10px 12px;border:1px solid #D7DEEA;border-radius:9px;font-size:14px;margin-bottom:8px;box-sizing:border-box';list.appendChild(row);row.focus();}addRow();wrap.querySelector('#obAdd').onclick=addRow;wrap.querySelector('#obGo').onclick=()=>{const names=[...list.querySelectorAll('.ob-row')].map(i=>i.value.trim()).filter(Boolean);if(!names.length){const err=wrap.querySelector('#obErr');err.textContent=`Inserisci almeno il nome di un'azienda.`;err.style.display='block';return;}const schema={};names.forEach((n,i)=>{schema['co'+(i+1)]={label:n,cols:[['status','Stato'],['date','Ultimo contatto'],['note','Note']]};});saveSchema(schema);location.reload();};}let SCHEMA=loadSchema();if(!SCHEMA){renderOnboarding();return;}const SEED={};Object.keys(SCHEMA).forEach(k=>SEED[k]=[]);
   function migrate(st){
     Object.keys(SCHEMA).forEach(k=>{
