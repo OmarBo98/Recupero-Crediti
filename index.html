@@ -634,7 +634,7 @@ select.rc-edit{cursor:pointer}
     return st;
   }
   const load=()=>{try{const s=localStorage.getItem(LS);if(s)return migrate(JSON.parse(s));}catch(e){}return JSON.parse(JSON.stringify(SEED));};
-  const LS_MEMO='fluentfinance_recupero_memo_v1';const nk=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');const memoLoad=()=>{try{return JSON.parse(localStorage.getItem(LS_MEMO))||{};}catch(e){return {};}};const hasNote=c=>c&&(c.status||c.date||c.note||c.paidDate||(c.payments&&c.payments.length));const hasIncasso=c=>c&&(c.paidDate||(c.payments&&c.payments.length)||c.status==='Pagato');const save=()=>{try{localStorage.setItem(LS,JSON.stringify(state));}catch(e){}try{const m=memoLoad();Object.keys(state).forEach(co=>{const mc=m[co]||(m[co]={});(state[co]||[]).forEach(c=>{const k=nk(c.name);if(!k)return;if(hasNote(c))mc[k]={name:c.name,status:c.status,date:c.date,note:c.note,paidDate:c.paidDate,payments:c.payments};else delete mc[k];});});localStorage.setItem(LS_MEMO,JSON.stringify(m));}catch(e){}};
+  const LS_MEMO='fluentfinance_recupero_memo_v1';const nk=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');const memoLoad=()=>{try{return JSON.parse(localStorage.getItem(LS_MEMO))||{};}catch(e){return {};}};const hasNote=c=>c&&(c.status||c.date||c.note||c.paidDate||(c.payments&&c.payments.length));const hasIncasso=c=>c&&(c.paidDate||(c.payments&&c.payments.length)||c.status==='Pagato');const save=()=>{try{localStorage.setItem(LS,JSON.stringify(state));}catch(e){}try{const m=memoLoad();Object.keys(state).forEach(co=>{const mc=m[co]||(m[co]={});const wn=new Set((state[co]||[]).filter(hasNote).map(c=>nk(c.name)));(state[co]||[]).forEach(c=>{const k=nk(c.name);if(!k)return;if(hasNote(c))mc[k]={name:c.name,status:c.status,date:c.date,note:c.note,paidDate:c.paidDate,payments:c.payments};else if(!wn.has(k))delete mc[k];});});localStorage.setItem(LS_MEMO,JSON.stringify(m));}catch(e){}};
   /* --- metadati dei file caricati (uno per azienda) --- */
   const LS_UP='fluentfinance_recupero_uploads_v1';
   const loadUploads=()=>{try{const s=localStorage.getItem(LS_UP);if(s)return JSON.parse(s);}catch(e){}return {};};
@@ -700,6 +700,18 @@ select.rc-edit{cursor:pointer}
       if(credit)o.nc+=Math.abs(tot);else{o.lordo+=tot;o.n++;}}
     Object.keys(out).forEach(y=>{out[y].lordo=Math.round(out[y].lordo*100)/100;out[y].nc=Math.round(out[y].nc*100)/100;});
     return out;}
+  /* ---- fatturato lordo per mese e prima data del file (servono ai caricamenti parziali) ---- */
+  function fatturatoPerMese(rows,ci){const out={};if(ci.date<0)return out;
+    for(const r of rows){const name=String(r[ci.name]||'').trim();if(!name)continue;
+      const tot=numIt(r[ci.tot]);if(!tot)continue;const iso=toISO(r[ci.date]);if(!iso)continue;
+      const credit=/credito/i.test(String(r[ci.tipo]||''));const k=iso.slice(0,7);
+      const o=out[k]||(out[k]={n:0,lordo:0,nc:0});
+      if(credit)o.nc+=Math.abs(tot);else{o.lordo+=tot;o.n++;}}
+    Object.keys(out).forEach(k=>{out[k].lordo=Math.round(out[k].lordo*100)/100;out[k].nc=Math.round(out[k].nc*100)/100;});
+    return out;}
+  function primaDataFile(rows,ci){if(ci.date<0)return '';let m='';
+    for(const r of rows){if(!String(r[ci.name]||'').trim())continue;const iso=toISO(r[ci.date]);if(iso&&(!m||iso<m))m=iso;}
+    return m;}
   function aggregate(rows,ci){const m=new Map(),iv=new Map();
     for(const r of rows){const name=String(r[ci.name]||'').trim();if(!name)continue;
       const tot=numIt(r[ci.tot]),tipo=String(r[ci.tipo]||'');
@@ -1049,20 +1061,73 @@ select.rc-edit{cursor:pointer}
       if(ci.dinc<0)hint('Colonna "Data Incasso" assente: senza di essa non posso distinguere le fatture saldate. Considero insoluto = Totale − Incassato.');
       const fc=aggregate(grid.slice(hr+1),ci);
       const fat=fatturatoPerAnno(grid.slice(hr+1),ci);
-      rebuildCompany(co,file.name,fc,fat);};
+      const fatM=fatturatoPerMese(grid.slice(hr+1),ci);
+      const from=primaDataFile(grid.slice(hr+1),ci);
+      rebuildCompany(co,file.name,fc,fat,{from:from,fatM:fatM});};
     r.readAsArrayBuffer(file);}
 
-  /* ---- ricostruzione totale della tabella azienda dal file ---- */
-  function rebuildCompany(co,fileName,fc,fat){
+  /* ---- ricostruzione della tabella azienda dal file ----
+     REGOLE FISSE (richieste da Omar, valgono per ogni caricamento futuro):
+     1) i clienti con stato "Perso" sono congelati: nessun caricamento li modifica, li sposta o ne crea di nuovi.
+     2) se il file parte da una certa data (data della sua prima fattura) le fatture precedenti non ci sono:
+        si assume che non sia cambiato nulla e restano esattamente come erano (importi, fatture, fatturato per anno). */
+  const invKey=i=>(i.num?String(i.num):'')+'|'+(i.d||'')+(i.num?'':'|'+i.t);
+  function mergeFat(prevU,fat,fatM,from){
+    if(!from||!prevU||!prevU.fat)return {fat:fat||null,fatM:fatM||null};
+    const fm=from.slice(0,7),fy=from.slice(0,4);
+    if(prevU.fatM&&fatM){
+      const M={};Object.keys(prevU.fatM).forEach(k=>{if(k<fm)M[k]=prevU.fatM[k];});
+      Object.keys(fatM).forEach(k=>{M[k]=fatM[k];});
+      const F={};Object.keys(M).forEach(k=>{const y=k.slice(0,4),o=F[y]||(F[y]={n:0,lordo:0,nc:0});o.n+=M[k].n;o.lordo+=M[k].lordo;o.nc+=M[k].nc;});
+      Object.keys(F).forEach(y=>{F[y].lordo=Math.round(F[y].lordo*100)/100;F[y].nc=Math.round(F[y].nc*100)/100;});
+      Object.keys(prevU.fat).forEach(y=>{if(y<fy&&!F[y])F[y]=prevU.fat[y];});
+      if(fat&&fat.nd)F.nd=fat.nd;
+      return {fat:F,fatM:M};}
+    const F={};Object.keys(prevU.fat).forEach(y=>{if(y<fy)F[y]=prevU.fat[y];});
+    Object.keys(fat||{}).forEach(y=>{F[y]=fat[y];});
+    return {fat:F,fatM:fatM||null};}
+  function rebuildCompany(co,fileName,fc,fat,ext){
+        ext=ext||{};const from=ext.from||'';const r2=v=>Math.round(v*100)/100;
+        const prevState=state[co]||[];
+        /* (1) clienti "Perso": congelati, restano identici */
+        const frozen=prevState.filter(c=>canon(c.status)===LOST);
+        const live=prevState.filter(c=>canon(c.status)!==LOST);
+        const frozenKeys=new Set(frozen.map(c=>nk(c.name)));
+        const frozenDetail=new Set(frozen.filter(c=>c.inv&&c.inv.length).map(c=>nk(c.name)));
+        const frozenInv=new Set();frozen.forEach(c=>(c.inv||[]).forEach(i=>frozenInv.add(invKey(i))));
+        let nLostNew=0;
+        fc=fc.map(c=>{const k=nk(c.name);if(!frozenKeys.has(k))return c;
+          if(!frozenDetail.has(k))return null;
+          const inv=c.inv||[],gone=inv.filter(i=>frozenInv.has(invKey(i))),keep=inv.filter(i=>!frozenInv.has(invKey(i)));
+          const amt=r2((c.amount||0)-gone.reduce((t,i)=>t+(i.r||0),0));
+          if(!keep.length||Math.abs(amt)<=0.005)return null;
+          nLostNew++;return {name:c.name,amount:amt,inv:keep};}).filter(Boolean);
+        /* (2) file parziale: le fatture precedenti alla sua prima data restano com'erano */
+        const carried=new Map();
+        if(from){live.forEach(o=>{if(canon(o.status)===PAID)return;const inv=o.inv||[];if(!inv.length)return;
+          const pre=inv.filter(i=>i.d&&i.d<from);if(!pre.length)return;
+          const postSum=inv.filter(i=>!(i.d&&i.d<from)).reduce((t,i)=>t+(i.r||0),0);
+          const preSum=pre.reduce((t,i)=>t+(i.r||0),0);
+          let amt=r2((o.amount||0)-postSum);if(preSum>=0&&amt<0)amt=0;
+          if(Math.abs(amt)<=0.005)return;
+          carried.set(nk(o.name),{name:o.name,amt:amt,pre:pre});});}
+        if(carried.size){const used=new Set();
+          fc=fc.map(c=>{const k=nk(c.name),cr=carried.get(k);if(!cr||used.has(k))return c;used.add(k);
+            return {...c,amount:r2((c.amount||0)+cr.amt),inv:cr.pre.concat(c.inv||[]).sort((x,y)=>(x.d||'').localeCompare(y.d||''))};});
+          carried.forEach((cr,k)=>{if(!used.has(k))fc.push({name:cr.name,amount:cr.amt,inv:cr.pre});});}
         /* preserva stato, ultimo contatto, note, data pagamento e storico acconti dei clienti gia'
                presenti (abbinati per nome esatto), cosi' un nuovo export fatture non cancella il lavoro fatto */
-        const prevByName={};{const _m=memoLoad(),_mc=_m[co]||{},_cur={},_fk=new Set(fc.map(c=>nk(c.name)));(state[co]||[]).forEach(c=>{if(hasNote(c))_cur[nk(c.name)]=c;});fc.forEach(c=>{const p=_cur[nk(c.name)]||_mc[nk(c.name)];if(p)prevByName[c.name]=p;});(state[co]||[]).forEach(c=>{if(hasIncasso(c)&&!_fk.has(nk(c.name)))prevByName[c.name]=c;});Object.keys(_mc).forEach(k=>{if(!_fk.has(k)&&!hasIncasso(_mc[k]))delete _mc[k];});_m[co]=_mc;try{localStorage.setItem(LS_MEMO,JSON.stringify(_m));}catch(e){}}
+        const prevByName={};{const _m=memoLoad(),_mc=_m[co]||{},_cur={},_fk=new Set(fc.map(c=>nk(c.name)));
+          live.forEach(c=>{if(hasNote(c))_cur[nk(c.name)]=c;});
+          fc.forEach(c=>{const k=nk(c.name);if(frozenKeys.has(k))return;let p=_cur[k]||_mc[k];if(!p)return;
+            if(canon(p.status)===LOST)p=Object.assign({},p,{status:undefined});   /* nessun caricamento crea nuovi "Perso" */
+            prevByName[c.name]=p;});
+          live.forEach(c=>{if(hasIncasso(c)&&!_fk.has(nk(c.name)))prevByName[c.name]=c;});
+          Object.keys(_mc).forEach(k=>{if(!_fk.has(k)&&!hasIncasso(_mc[k])&&!frozenKeys.has(k))delete _mc[k];});
+          _m[co]=_mc;try{localStorage.setItem(LS_MEMO,JSON.stringify(_m));}catch(e){}}
         const fcNames=new Set(fc.map(c=>c.name));
         const hasNotes=c=>c&&(c.status||c.date||c.note||c.paidDate||(c.payments&&c.payments.length));
-        let nOpen=0,nKept=0;
-        fc.forEach(c=>{if(Math.abs(c.amount)>0.005)nOpen++;});
-        const nInv=fc.reduce((s,c)=>s+((c.inv&&c.inv.length)||0),0);
-        const tot=Math.round(fc.reduce((s,c)=>s+(c.amount||0),0)*100)/100;
+        let nKept=0;
         const out=fc.map(c=>{const prev=prevByName[c.name];if(hasNotes(prev))nKept++;
                                    return {name:c.name,amount:c.amount,date:prev?prev.date:null,note:prev?prev.note:null,
                                                    status:prev?prev.status:undefined,paidDate:prev?prev.paidDate:undefined,payments:prev?prev.payments:undefined,
@@ -1072,20 +1137,30 @@ select.rc-edit{cursor:pointer}
         Object.keys(prevByName).forEach(name=>{if(fcNames.has(name))return;const prev=prevByName[name];
                                                      if(hasNotes(prev)){out.push({name:prev.name,amount:0,date:prev.date,note:prev.note,status:prev.status,
                                                                                           paidDate:prev.paidDate,payments:prev.payments,inv:prev.inv||[]});nKept++;}});
-        state[co]=out;
-        uploads[co]={fileName:fileName,ts:Date.now(),nClients:nOpen,nInv:nInv,total:tot,fat:fat||null};
+        const all=out.concat(frozen);
+        const open=all.filter(c=>Math.abs(c.amount||0)>0.005);
+        const nOpen=open.length;
+        const nInv=open.reduce((t,c)=>t+((c.inv&&c.inv.length)||0),0);
+        const tot=r2(open.reduce((t,c)=>t+(c.amount||0),0));
+        const mf=mergeFat(uploads[co],fat,ext.fatM,from);
+        state[co]=all;
+        uploads[co]={fileName:fileName,ts:Date.now(),nClients:nOpen,nInv:nInv,total:tot,fat:mf.fat,fatM:mf.fatM,from:from||null};
         save();saveUploads();
         active=co;sortKey='amount';sortDir=-1;
         g('rcActiveLab')&&(g('rcActiveLab').textContent=SCHEMA[co].label);
         renderAll();renderUploads();renderUploaders();
         setTimeout(()=>{(state[co]||[]).forEach(x=>delete x._flash);},2000);
-        toast(`${SCHEMA[co].label}: ${nOpen} clienti · ${n2(tot)} € insoluto`+(nKept?` · ${nKept} annotazioni conservate`:''));}
+        toast(`${SCHEMA[co].label}: ${nOpen} clienti · ${n2(tot)} € insoluto`+(nKept?` · ${nKept} annotazioni conservate`:'')
+          +(carried.size?` · fatture prima del ${fmtDate(from)} invariate`:'')
+          +(frozen.length?` · ${frozen.length} “Perso” invariati`:'')
+          +(nLostNew?` · ${nLostNew} “Perso” con fatture nuove: aggiunte come nuovo cliente`:''));}
 
   function removeUpload(co){
-    if(!confirm(`Rimuovere il file di ${SCHEMA[co].label} e svuotarne la tabella insoluti?`))return;
-    state[co]=[];delete uploads[co];save();saveUploads();
+    const nl=(state[co]||[]).filter(c=>canon(c.status)===LOST).length;
+    if(!confirm(`Rimuovere il file di ${SCHEMA[co].label} e svuotarne la tabella insoluti?`+(nl?`\nI ${nl} clienti “Perso” restano invariati.`:'')))return;
+    state[co]=(state[co]||[]).filter(c=>canon(c.status)===LOST);delete uploads[co];save();saveUploads();
     renderAll();renderUploads();renderUploaders();
-    toast(`${SCHEMA[co].label}: dati rimossi`);}
+    toast(`${SCHEMA[co].label}: dati rimossi`+(nl?` (${nl} “Perso” conservati)`:''));}
 
   /* ---- box "File caricati" ---- */
   function renderUploads(){const ul=g('rcUploads');if(!ul)return;ul.innerHTML='';
@@ -1098,7 +1173,7 @@ select.rc-edit{cursor:pointer}
       li.innerHTML=`<div class="upl-top"><span class="co">${esc(SCHEMA[k].label)}</span>`
         +`<span class="fn" title="${esc(u.fileName)}">${esc(u.fileName)}</span>`
         +`<button class="rm" title="Rimuovi e svuota">✕</button></div>`
-        +`<div class="meta">${dd} ${hh} · <b>${u.nClients}</b> clienti · <b>${u.nInv}</b> fatture · <b>${n2(u.total)} €</b></div>`;
+        +`<div class="meta">${dd} ${hh} · <b>${u.nClients}</b> clienti · <b>${u.nInv}</b> fatture · <b>${n2(u.total)} €</b>${u.from?` · dal ${fmtDate(u.from)}`:''}</div>`;
       li.querySelector('.rm').onclick=()=>removeUpload(k);
       ul.appendChild(li);});}
 
