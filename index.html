@@ -239,6 +239,17 @@ svg text{font-family:var(--mono);font-size:10px;fill:var(--muted)}
 .fg-skip[hidden]{display:none}
 .fg-foot{margin-top:18px;padding-top:14px;border-top:1px solid var(--line);font-size:11.5px;color:var(--muted)}
 .pct-miss{color:var(--muted)}
+.bl-chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
+.bl-chips button{font-family:var(--body);font-size:12.5px;border:1px solid var(--line);background:#fff;color:var(--text);border-radius:999px;padding:7px 14px;cursor:pointer;transition:.15s}
+.bl-chips button:hover{border-color:#0F876B}
+.bl-chips button.on{background:#0F876B;color:#fff;border-color:#0F876B}
+.bl-scroll{max-height:560px;overflow:auto}
+.bl-scroll thead th{position:sticky;top:0;background:#fff;z-index:1}
+.bl-h{display:flex;align-items:center;gap:10px}
+.bl-dot{width:12px;height:12px;border-radius:50%;flex:none}
+.bl-n{margin-left:auto;font-family:var(--mono);font-size:12px;color:var(--muted);font-weight:400}
+.bl-tag{display:inline-block;font-family:var(--mono);font-size:10px;letter-spacing:.06em;text-transform:uppercase;border-radius:6px;padding:2px 6px;margin-left:8px;background:#F4E1DE;color:#A23C30;font-weight:400}
+.bl-co{font-size:11.5px;color:var(--muted)}
 .pct-sub{font-size:11px;color:#A23C30}
 .pct-note{font-size:12px;color:var(--muted);line-height:1.5;margin:14px 0 0}
 .pct-warn{background:#FFF6E5;border:1px solid #F3D9A4;color:#7a5a12;border-radius:10px;padding:10px 14px;font-size:12.5px;margin:0 0 14px;line-height:1.5}
@@ -384,7 +395,7 @@ select.rc-edit{cursor:pointer}
   <aside class="rail">
     <div class="brand"><span class="mark">Fluent<b>Finance</b></span></div>
     <span class="brand sub" id="railSub">Recupero crediti</span>
-    <div class="rc-nav" id="rcNav"><button type="button" data-view="rc" class="on">Recupero crediti</button><button type="button" data-view="pct">Percentuali d'incasso nel tempo</button></div>
+    <div class="rc-nav" id="rcNav"><button type="button" data-view="rc" class="on">Recupero crediti</button><button type="button" data-view="pct">Percentuali d'incasso nel tempo</button><button type="button" data-view="bl">Black Lists</button></div>
 
     <div id="railRC">
       <p class="tag">Insoluti per cliente ricostruiti dagli export fatture. Ogni file rifà da zero la tabella della sua azienda: fattura senza «Data Incasso» = insoluta.</p>
@@ -494,6 +505,14 @@ select.rc-edit{cursor:pointer}
       <div class="rule"></div>
       <div id="pctBody"></div>
     </div><!-- /viewPct -->
+    <div id="viewBl" hidden>
+      <div class="head">
+        <div><h1>Black Lists</h1></div>
+        <div class="period" id="blDate"></div>
+      </div>
+      <div class="rule"></div>
+      <div id="blBody"></div>
+    </div><!-- /viewBl -->
   </main>
   <div class="scrim" id="rcScrim"><div class="rc-modal">
     <div class="rc-mhead">
@@ -712,6 +731,15 @@ select.rc-edit{cursor:pointer}
   function primaDataFile(rows,ci){if(ci.date<0)return '';let m='';
     for(const r of rows){if(!String(r[ci.name]||'').trim())continue;const iso=toISO(r[ci.date]);if(iso&&(!m||iso<m))m=iso;}
     return m;}
+  /* ---- storico degli incassi: per ogni fattura saldata, giorni fra data fattura e data incasso (serve alle Black Lists) ---- */
+  function storicoIncassi(rows,ci){const out={};if(ci.date<0||ci.dinc<0)return null;
+    for(const r of rows){const name=String(r[ci.name]||'').trim();if(!name)continue;
+      if(/credito/i.test(String(r[ci.tipo]||'')))continue;
+      if(!(numIt(r[ci.tot])>0))continue;
+      const d=toISO(r[ci.date]),p=toISO(r[ci.dinc]);if(!d||!p)continue;
+      const days=Math.max(0,Math.round((Date.parse(p)-Date.parse(d))/86400000));if(!(days<=5000))continue;
+      const k=nk(name);const o=out[k]||(out[k]={n:name,p:[]});o.p.push([d,days]);}
+    return out;}
   function aggregate(rows,ci){const m=new Map(),iv=new Map();
     for(const r of rows){const name=String(r[ci.name]||'').trim();if(!name)continue;
       const tot=numIt(r[ci.tot]),tipo=String(r[ci.tipo]||'');
@@ -930,10 +958,62 @@ select.rc-edit{cursor:pointer}
       html=`<div class="panel"><h3>Tutte le società</h3><p class="ph">Somma di ${withFat.map(x=>esc(SCHEMA[x.k].label)).join(' + ')}.</p>${pctTable(rows)}</div>`+html;}
     html+=`<p class="pct-note"><b>Come si leggono i numeri.</b> Fatturato lordo = totale ivato delle fatture emesse nell'anno solare (data fattura), al netto delle note di credito. Insoluto oggi = quanto resta da incassare, attribuito all'anno della fattura: sono esclusi i clienti segnati «Pagato», mentre acconti e correzioni a mano riducono prima le fatture più vecchie. % insoluto = insoluto ÷ fatturato lordo dello stesso anno. «Di cui persi» = parte dell'insoluto dei clienti segnati «Perso» (resta compresa nell'insoluto); la percentuale è calcolata sul totale insoluto dello stesso anno. «% persi sul fatturato» = persi ÷ fatturato lordo dello stesso anno. Il fatturato arriva dall'ultimo export caricato per ogni società, quindi gli anni mostrati sono quelli contenuti nel file.</p>`;
     g('pctBody').innerHTML=html;}
-  function setView(v){const pct=v==='pct';g('viewRC').hidden=pct;g('viewPct').hidden=!pct;
-    document.querySelectorAll('#rcNav button').forEach(b=>b.classList.toggle('on',b.dataset.view===(pct?'pct':'rc')));
-    if(pct)renderPct();
-    try{history.replaceState(null,'',pct?'#percentuali':location.pathname+location.search);}catch(e){}
+  /* ---- Black Lists: clienti che pagano abitualmente oltre 90 giorni (nera) o fra 30 e 90 giorni (grigia) ----
+     Giorni = data fattura -> data incasso, per le fatture gia' saldate (storico letto dal file fatture);
+     per le fatture ancora aperte da almeno 30 giorni si contano i giorni trascorsi finora.
+     "Abitualmente" = mediana dei giorni, su almeno 2 fatture. */
+  let blSel='all';
+  const BL_MIN=2;
+  function blData(keys){const by=new Map(),T=Date.parse(todayISO());
+    const ago=d=>Math.round((T-Date.parse(d))/86400000);
+    keys.forEach(co=>{
+      const add=(name,days,kind)=>{const k=nk(name);if(!k)return;let o=by.get(k);
+        if(!o){o={k:k,name:name,cos:new Set(),days:[],paid:0,open:0,ins:0,lost:false};by.set(k,o);}
+        o.cos.add(co);o.days.push(days);o[kind]++;};
+      const h=uploads[co]&&uploads[co].hist;
+      if(h)Object.keys(h).forEach(k=>(h[k].p||[]).forEach(p=>add(h[k].n,p[1],'paid')));
+      (state[co]||[]).forEach(c=>{if(canon(c.status)===PAID)return;
+        (c.inv||[]).forEach(i=>{if(i.c||!(i.r>0.005)||!i.d)return;const a=ago(i.d);if(a>=30)add(c.name,a,'open');});});});
+    keys.forEach(co=>(state[co]||[]).forEach(c=>{const o=by.get(nk(c.name));if(!o)return;const st=canon(c.status);
+      if(st!==PAID)o.ins+=c.amount||0;if(st===LOST)o.lost=true;}));
+    const black=[],grey=[];
+    by.forEach(o=>{const n=o.days.length;if(n<BL_MIN)return;const s=o.days.slice().sort((a,b)=>a-b);
+      const med=n%2?s[(n-1)/2]:(s[n/2-1]+s[n/2])/2;
+      o.n=n;o.med=Math.round(med);o.max=s[n-1];o.over=s.filter(x=>x>90).length;
+      if(med>90)black.push(o);else if(med>=30)grey.push(o);});
+    const cmp=(a,b)=>(b.med-a.med)||(b.max-a.max)||a.name.localeCompare(b.name,'it');
+    black.sort(cmp);grey.sort(cmp);return {black,grey};}
+  function blTable(list,multi,empty){
+    if(!list.length)return `<p class="pct-note">${empty}</p>`;
+    let h=`<div class="pct-wrap bl-scroll"><table><thead><tr><th class="n">#</th><th>Cliente</th>${multi?'<th>Società</th>':''}<th class="n">Fatture considerate</th><th class="n" style="white-space:normal;min-width:90px">Giorni tipici (mediana)</th><th class="n" style="white-space:normal;min-width:90px">Oltre 90 giorni</th><th class="n">Più lenta</th><th class="n">Insoluto oggi</th></tr></thead><tbody>`;
+    list.forEach((o,ix)=>{
+      h+=`<tr><td class="n">${ix+1}</td><td class="yr">${esc(o.name)}${o.lost?'<span class="bl-tag">Perso</span>':''}</td>`
+        +(multi?`<td class="bl-co">${[...o.cos].map(k=>esc(SCHEMA[k].label)).join(' · ')}</td>`:'')
+        +`<td class="n" title="${o.paid} incassate + ${o.open} ancora aperte da oltre 30 giorni">${o.n}</td>`
+        +`<td class="n"><b>${o.med} gg</b></td>`
+        +`<td class="n">${o.over} su ${o.n}</td>`
+        +`<td class="n">${o.max} gg</td>`
+        +`<td class="n">${Math.abs(o.ins)>0.005?n2(o.ins)+' €':'<span class="pct-miss">—</span>'}</td></tr>`;});
+    return h+'</tbody></table></div>';}
+  function renderBl(){const v=g('viewBl');if(!v||v.hidden)return;
+    g('blDate').textContent='Situazione al '+fmtDate(todayISO());
+    const all=Object.keys(SCHEMA),withData=all.filter(k=>uploads[k]);
+    if(!withData.length){g('blBody').innerHTML='<div class="panel"><h3>Nessun dato</h3><p class="ph">Carica a sinistra gli export fatture delle tue società: le liste si costruiscono da sole.</p></div>';return;}
+    if(blSel!=='all'&&!withData.includes(blSel))blSel='all';
+    const keys=blSel==='all'?withData:[blSel];
+    let html='<div class="bl-chips">'+['all'].concat(withData).map(k=>`<button type="button" data-bl="${esc(k)}"${k===blSel?' class="on"':''}>${k==='all'?'Tutte le società':esc(SCHEMA[k].label)}</button>`).join('')+'</div>';
+    const noHist=keys.filter(k=>!uploads[k].hist);
+    if(noHist.length)html+=`<div class="pct-warn"><b>Storico degli incassi non ancora disponibile</b> per ${noHist.map(k=>esc(SCHEMA[k].label)).join(', ')}: finché non ricarichi una volta l'export fatture ${noHist.length>1?'di queste società':'di questa società'} (riquadro «Carica file» a sinistra, meglio se completo di tutti gli anni), le liste si basano solo sulle fatture ancora aperte da oltre 30 giorni. Dopo il ricaricamento entrano anche le fatture già pagate e lo storico resta salvato.</div>`;
+    const d=blData(keys),multi=keys.length>1;
+    html+=`<div class="panel"><h3 class="bl-h"><span class="bl-dot" style="background:#1B2433"></span>Lista nera<span class="bl-n">${d.black.length} ${d.black.length===1?'cliente':'clienti'}</span></h3><p class="ph">Clienti che abitualmente pagano oltre 90 giorni dalla data fattura.</p>${blTable(d.black,multi,'Nessun cliente supera abitualmente i 90 giorni.')}</div>`;
+    html+=`<div class="panel"><h3 class="bl-h"><span class="bl-dot" style="background:#9AA5B8"></span>Lista grigia<span class="bl-n">${d.grey.length} ${d.grey.length===1?'cliente':'clienti'}</span></h3><p class="ph">Clienti che abitualmente pagano fra 30 e 90 giorni dalla data fattura.</p>${blTable(d.grey,multi,'Nessun cliente sta abitualmente fra 30 e 90 giorni.')}</div>`;
+    html+=`<p class="pct-note"><b>Come si leggono le liste.</b> Per ogni fattura si contano i giorni fra la data della fattura e la data di incasso; per le fatture ancora aperte da almeno 30 giorni si contano i giorni trascorsi finora (un cliente segnato «Pagato» non conta le fatture aperte). «Abitualmente» = giorni tipici, cioè la mediana delle fatture del cliente, e servono almeno ${BL_MIN} fatture. Lista nera: mediana oltre 90 giorni. Lista grigia: mediana da 30 a 90 giorni. Con «Tutte le società» lo stesso cliente è unito fra le società in base al nome. «Più lenta» = la fattura con più giorni; «Insoluto oggi» = quanto deve ancora, esclusi i clienti segnati «Pagato». I clienti «Perso» restano in lista con l'etichetta.</p>`;
+    g('blBody').innerHTML=html;
+    g('blBody').querySelectorAll('.bl-chips button').forEach(b=>{b.onclick=()=>{blSel=b.dataset.bl;renderBl();};});}
+  function setView(v){const pct=v==='pct',bl=v==='bl';g('viewRC').hidden=pct||bl;g('viewPct').hidden=!pct;g('viewBl').hidden=!bl;
+    document.querySelectorAll('#rcNav button').forEach(b=>b.classList.toggle('on',b.dataset.view===(pct?'pct':bl?'bl':'rc')));
+    if(pct)renderPct();if(bl)renderBl();
+    try{history.replaceState(null,'',pct?'#percentuali':bl?'#blacklists':location.pathname+location.search);}catch(e){}
     window.scrollTo(0,0);}
   function renderLawyer(){const {law}=buckets();const p=g('rcLawyerPanel');p.hidden=!law.length;if(!law.length)return;
     staticHead('rcLawyerThead');fillBody('rcLawyerTbody',byAmt(law),'Totale affidato','lawyer');
@@ -1039,7 +1119,7 @@ select.rc-edit{cursor:pointer}
       xlabels+=`<text x="${(padL+i*bw+bw/2).toFixed(1)}" y="${H-padB+16}" text-anchor="middle">${dmShort(wk.start)}</text>`;});
     g('rcChart').innerHTML=`<svg viewBox="0 0 ${W} ${H}" width="100%" style="min-width:${W}px;font-family:var(--mono)">${grid}${bars}${xlabels}<line class="axis" x1="${padL}" y1="${(padT+plotH).toFixed(1)}" x2="${W-padR}" y2="${(padT+plotH).toFixed(1)}"/></svg>`;}
 
-  function captureScroll(){const m={};document.querySelectorAll('.rc-tablewrap').forEach(w=>{const tb=w.querySelector('tbody');if(tb&&tb.id)m[tb.id]=w.scrollTop;});return m;}function restoreScroll(m){document.querySelectorAll('.rc-tablewrap').forEach(w=>{const tb=w.querySelector('tbody');if(tb&&tb.id&&m[tb.id])w.scrollTop=m[tb.id];});}function renderAll(){const _sc=captureScroll();renderTabs();renderKpis();renderCall();renderTable();renderScadenza();renderLawyer();renderPaid();renderLost();renderRientro();renderPct();applyFolderOrder();restoreScroll(_sc);}
+  function captureScroll(){const m={};document.querySelectorAll('.rc-tablewrap').forEach(w=>{const tb=w.querySelector('tbody');if(tb&&tb.id)m[tb.id]=w.scrollTop;});return m;}function restoreScroll(m){document.querySelectorAll('.rc-tablewrap').forEach(w=>{const tb=w.querySelector('tbody');if(tb&&tb.id&&m[tb.id])w.scrollTop=m[tb.id];});}function renderAll(){const _sc=captureScroll();renderTabs();renderKpis();renderCall();renderTable();renderScadenza();renderLawyer();renderPaid();renderLost();renderRientro();renderPct();renderBl();applyFolderOrder();restoreScroll(_sc);}
 
   /* ---- upload ---- */
   function findCols(header){const H=header.map(h=>norm(String(h||'')).replace(/\s+/g,''));
@@ -1063,7 +1143,8 @@ select.rc-edit{cursor:pointer}
       const fat=fatturatoPerAnno(grid.slice(hr+1),ci);
       const fatM=fatturatoPerMese(grid.slice(hr+1),ci);
       const from=primaDataFile(grid.slice(hr+1),ci);
-      rebuildCompany(co,file.name,fc,fat,{from:from,fatM:fatM});};
+      const hist=storicoIncassi(grid.slice(hr+1),ci);
+      rebuildCompany(co,file.name,fc,fat,{from:from,fatM:fatM,hist:hist});};
     r.readAsArrayBuffer(file);}
 
   /* ---- ricostruzione della tabella azienda dal file ----
@@ -1086,6 +1167,12 @@ select.rc-edit{cursor:pointer}
     const F={};Object.keys(prevU.fat).forEach(y=>{if(y<fy)F[y]=prevU.fat[y];});
     Object.keys(fat||{}).forEach(y=>{F[y]=fat[y];});
     return {fat:F,fatM:fatM||null};}
+  function mergeHist(prevH,hist,from){
+    if(!hist)return prevH||null;
+    if(!from||!prevH)return hist;
+    const out={};Object.keys(prevH).forEach(k=>{const p=(prevH[k].p||[]).filter(x=>x[0]<from);if(p.length)out[k]={n:prevH[k].n,p:p};});
+    Object.keys(hist).forEach(k=>{const o=out[k]||(out[k]={n:hist[k].n,p:[]});o.p=o.p.concat(hist[k].p);});
+    return out;}
   function rebuildCompany(co,fileName,fc,fat,ext){
         ext=ext||{};const from=ext.from||'';const r2=v=>Math.round(v*100)/100;
         const prevState=state[co]||[];
@@ -1143,8 +1230,9 @@ select.rc-edit{cursor:pointer}
         const nInv=open.reduce((t,c)=>t+((c.inv&&c.inv.length)||0),0);
         const tot=r2(open.reduce((t,c)=>t+(c.amount||0),0));
         const mf=mergeFat(uploads[co],fat,ext.fatM,from);
+        const hs=mergeHist(uploads[co]&&uploads[co].hist,ext.hist,from);
         state[co]=all;
-        uploads[co]={fileName:fileName,ts:Date.now(),nClients:nOpen,nInv:nInv,total:tot,fat:mf.fat,fatM:mf.fatM,from:from||null};
+        uploads[co]={fileName:fileName,ts:Date.now(),nClients:nOpen,nInv:nInv,total:tot,fat:mf.fat,fatM:mf.fatM,hist:hs,from:from||null};
         save();saveUploads();
         active=co;sortKey='amount';sortDir=-1;
         g('rcActiveLab')&&(g('rcActiveLab').textContent=SCHEMA[co].label);
@@ -1259,8 +1347,9 @@ select.rc-edit{cursor:pointer}
   g('rcFile').onchange=e=>{if(e.target.files[0])handleFile(e.target.files[0]);e.target.value='';uploadTarget=null;};
   g('rcExport').onclick=exportXlsx;
   document.querySelectorAll('#rcNav button').forEach(b=>{b.onclick=()=>setView(b.dataset.view);});
-  window.addEventListener('hashchange',()=>setView(location.hash==='#percentuali'?'pct':'rc'));
-  if(location.hash==='#percentuali')setView('pct');
+  const viewFromHash=()=>location.hash==='#percentuali'?'pct':location.hash==='#blacklists'?'bl':'rc';
+  window.addEventListener('hashchange',()=>setView(viewFromHash()));
+  if(viewFromHash()!=='rc')setView(viewFromHash());
   renderUploads();renderUploaders();
   g('viewRC').addEventListener('click',e=>{
     const ex=e.target.closest('.rc-exp'); if(ex){const k=ex.dataset.expk; if(rcExpanded.has(k))rcExpanded.delete(k); else rcExpanded.add(k); renderAll(); return;}
