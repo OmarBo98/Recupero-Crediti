@@ -980,6 +980,7 @@ select.rc-edit{cursor:pointer}
     by.forEach(o=>{const n=o.days.length;if(n<BL_MIN)return;const s=o.days.slice().sort((a,b)=>a-b);
       const med=n%2?s[(n-1)/2]:(s[n/2-1]+s[n/2])/2;
       o.n=n;o.med=Math.round(med);o.max=s[n-1];o.over=s.filter(x=>x>90).length;
+      if(o.lost)return;   /* i clienti "Perso" non compaiono nelle liste */
       if(med>90)black.push(o);else if(med>=30)grey.push(o);});
     const cmp=(a,b)=>(b.med-a.med)||(b.max-a.max)||a.name.localeCompare(b.name,'it');
     black.sort(cmp);grey.sort(cmp);return {black,grey};}
@@ -987,7 +988,7 @@ select.rc-edit{cursor:pointer}
     if(!list.length)return `<p class="pct-note">${empty}</p>`;
     let h=`<div class="pct-wrap bl-scroll"><table><thead><tr><th class="n">#</th><th>Cliente</th>${multi?'<th>Società</th>':''}<th class="n">Fatture considerate</th><th class="n" style="white-space:normal;min-width:90px">Giorni tipici (mediana)</th><th class="n" style="white-space:normal;min-width:90px">Oltre 90 giorni</th><th class="n">Più lenta</th><th class="n">Insoluto oggi</th></tr></thead><tbody>`;
     list.forEach((o,ix)=>{
-      h+=`<tr><td class="n">${ix+1}</td><td class="yr">${esc(o.name)}${o.lost?'<span class="bl-tag">Perso</span>':''}</td>`
+      h+=`<tr><td class="n">${ix+1}</td><td class="yr">${esc(o.name)}</td>`
         +(multi?`<td class="bl-co">${[...o.cos].map(k=>esc(SCHEMA[k].label)).join(' · ')}</td>`:'')
         +`<td class="n" title="${o.paid} incassate + ${o.open} ancora aperte da oltre 30 giorni">${o.n}</td>`
         +`<td class="n"><b>${o.med} gg</b></td>`
@@ -1007,7 +1008,7 @@ select.rc-edit{cursor:pointer}
     const d=blData(keys),multi=keys.length>1;
     html+=`<div class="panel"><h3 class="bl-h"><span class="bl-dot" style="background:#1B2433"></span>Lista nera<span class="bl-n">${d.black.length} ${d.black.length===1?'cliente':'clienti'}</span></h3><p class="ph">Clienti che abitualmente pagano oltre 90 giorni dalla data fattura.</p>${blTable(d.black,multi,'Nessun cliente supera abitualmente i 90 giorni.')}</div>`;
     html+=`<div class="panel"><h3 class="bl-h"><span class="bl-dot" style="background:#9AA5B8"></span>Lista grigia<span class="bl-n">${d.grey.length} ${d.grey.length===1?'cliente':'clienti'}</span></h3><p class="ph">Clienti che abitualmente pagano fra 30 e 90 giorni dalla data fattura.</p>${blTable(d.grey,multi,'Nessun cliente sta abitualmente fra 30 e 90 giorni.')}</div>`;
-    html+=`<p class="pct-note"><b>Come si leggono le liste.</b> Per ogni fattura si contano i giorni fra la data della fattura e la data di incasso; per le fatture ancora aperte da almeno 30 giorni si contano i giorni trascorsi finora (un cliente segnato «Pagato» non conta le fatture aperte). «Abitualmente» = giorni tipici, cioè la mediana delle fatture del cliente, e servono almeno ${BL_MIN} fatture. Lista nera: mediana oltre 90 giorni. Lista grigia: mediana da 30 a 90 giorni. Con «Tutte le società» lo stesso cliente è unito fra le società in base al nome. «Più lenta» = la fattura con più giorni; «Insoluto oggi» = quanto deve ancora, esclusi i clienti segnati «Pagato». I clienti «Perso» restano in lista con l'etichetta.</p>`;
+    html+=`<p class="pct-note"><b>Come si leggono le liste.</b> Per ogni fattura si contano i giorni fra la data della fattura e la data di incasso; per le fatture ancora aperte da almeno 30 giorni si contano i giorni trascorsi finora (un cliente segnato «Pagato» non conta le fatture aperte). «Abitualmente» = giorni tipici, cioè la mediana delle fatture del cliente, e servono almeno ${BL_MIN} fatture. Lista nera: mediana oltre 90 giorni. Lista grigia: mediana da 30 a 90 giorni. Con «Tutte le società» lo stesso cliente è unito fra le società in base al nome. «Più lenta» = la fattura con più giorni; «Insoluto oggi» = quanto deve ancora, esclusi i clienti segnati «Pagato». I clienti segnati «Perso» non compaiono nelle liste.</p>`;
     g('blBody').innerHTML=html;
     g('blBody').querySelectorAll('.bl-chips button').forEach(b=>{b.onclick=()=>{blSel=b.dataset.bl;renderBl();};});}
   function setView(v){const pct=v==='pct',bl=v==='bl';g('viewRC').hidden=pct||bl;g('viewPct').hidden=!pct;g('viewBl').hidden=!bl;
