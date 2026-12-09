@@ -255,6 +255,11 @@ svg text{font-family:var(--mono);font-size:10px;fill:var(--muted)}
 .pct-sec{font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin:30px 0 10px}
 .pct-opt{font-size:13px;margin:0 0 14px}.pct-opt label{cursor:pointer;display:inline-flex;align-items:center;gap:8px}
 .pct-sum{font-size:13px;margin:0 0 12px;line-height:1.5}
+.pct-bar{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:0 0 16px}
+.pct-bar-row{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end}
+.pf label{display:block;font-family:var(--mono);font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:0 0 4px}
+.pf input{font:inherit;font-size:13px;border:1px solid var(--line);border-radius:8px;padding:7px 9px;background:#fff;color:var(--text)}
+.pf-sep{width:1px;background:var(--line);align-self:stretch;margin:0 4px}
 .pct-det{margin:16px 0 0}.pct-det summary{cursor:pointer;font-size:12.5px;color:var(--muted);margin:0 0 10px}
 .pct-warn{background:#FFF6E5;border:1px solid #F3D9A4;color:#7a5a12;border-radius:10px;padding:10px 14px;font-size:12.5px;margin:0 0 14px;line-height:1.5}
 .rc-count{font-family:var(--mono);font-size:11px;letter-spacing:.04em;color:var(--muted)}
@@ -1005,22 +1010,61 @@ select.rc-edit{cursor:pointer}
         +c.years.map(y=>{const b=r.by[y];return `<td class="n">${b&&b.t>0.5?pctFmt(b.o/b.t*100):'<span class="pct-miss">—</span>'}</td>`;}).join('')+'</tr>';});
     return h+'</tbody></table></div>';}
   const mesiDetail=rows=>rows.length?`<details class="pct-det"><summary>Dettaglio mese per mese (insoluto a inizio mese e incassato nel mese)</summary>${mesiSummary(rows)}${mesiTable(rows)}</details>`:'';
+  /* ---- finestra temporale: fatture emesse nel periodo + (facoltativo) periodo di osservazione degli incassi ---- */
+  let pctF={f:'',t:'',of:'',ot:''};
+  const inWin=(items,f,t)=>items.filter(x=>(!f||x.d>=f)&&(!t||x.d<=t));
+  const PF_PRE=()=>{const Y=+todayISO().slice(0,4);return [
+    {f:(Y-1)+'-01-01',t:(Y-1)+'-12-31',of:Y+'-01-01',ot:''},
+    {f:(Y-2)+'-01-01',t:(Y-2)+'-12-31',of:(Y-1)+'-01-01',ot:(Y-1)+'-12-31'},
+    {f:(Y-1)+'-01-01',t:(Y-1)+'-03-31',of:(Y-1)+'-04-01',ot:(Y-1)+'-06-30'},
+    {}];};
+  function pfBar(){const Y=+todayISO().slice(0,4);const lab=['Fatture '+(Y-1)+' → incassi '+Y,'Fatture '+(Y-2)+' → incassi '+(Y-1),'1° trim. '+(Y-1)+' → 3 mesi dopo','Azzera filtri'];
+    const fld=(id,l,v)=>`<div class="pf"><label for="${id}">${l}</label><input type="date" id="${id}" value="${esc(v)}"></div>`;
+    return `<div class="pct-bar"><div class="pct-bar-row">`
+      +fld('pfF','Fatture emesse dal',pctF.f)+fld('pfT','al',pctF.t)+`<div class="pf-sep"></div>`
+      +fld('pfOF','Osserva gli incassi dal',pctF.of)+fld('pfOT','al',pctF.ot)+`</div>`
+      +`<div class="bl-chips" style="margin:12px 0 0">${lab.map((l,i)=>`<button type="button" data-pf="${i}">${l}</button>`).join('')}</div>`
+      +`<p class="pct-note" style="margin:10px 0 0">${pfDesc()}</p></div>`;}
+  function pfDesc(){const F=pctF;
+    if(!F.f&&!F.t&&!F.of)return 'Nessun filtro: tutte le fatture, curva dall\'emissione. Scegli le fatture per data di emissione; se indichi anche il periodo di osservazione, vedi quanto di quelle fatture si incassa in quel periodo (campo «al» vuoto = fino a oggi).';
+    const iss=(F.f||F.t)?`fatture emesse ${F.f?'dal '+fmtDate(F.f):''}${F.t?' al '+fmtDate(F.t):''}`:'tutte le fatture';
+    if(!F.of)return `Selezione: ${iss} · curva dall\'emissione.`;
+    return `Selezione: ${iss} · incassi osservati dal ${fmtDate(F.of)} ${F.ot?'al '+fmtDate(F.ot):'fino a oggi'}.`;}
+  function periodoBlock(items){const o1=pctF.of,today=todayISO();let o2=pctF.ot||today;if(o2>today)o2=today;
+    if(o1>o2)return '<p class="pct-note">Il periodo di osservazione non è valido: la data iniziale è successiva a quella finale (o è nel futuro).</p>';
+    const base=items.filter(x=>x.d<o1&&(!x.p||x.p>=o1));
+    const tot=base.reduce((q,x)=>q+x.a,0);
+    if(tot<0.5)return `<p class="pct-note">Nessuna fattura della selezione risulta ancora da incassare al ${fmtDate(o1)} (considerate solo le fatture emesse prima di quella data).</p>`;
+    const rows=[{label:'Inizio periodo · '+fmtDate(o1),open:tot,start:true}];
+    for(let m=o1.slice(0,7);m<=o2.slice(0,7);m=monthAdd(m,1)){const eom=isoAdd(monthAdd(m,1)+'-01',-1),e=eom<o2?eom:o2;
+      let open=0;base.forEach(x=>{if(!x.p||x.p>e)open+=x.a;});
+      rows.push({label:mLabel(m)+(e<eom?' · fino al '+fmtDate(e):''),open});}
+    const last=rows[rows.length-1];
+    let h=`<p class="pct-sum">Su <b>${n2(r2m(tot))} €</b> di queste fatture ancora aperte al ${fmtDate(o1)}, al ${fmtDate(o2)} restano <b>${n2(r2m(last.open))} €</b> (<b>${pctFmt(last.open/tot*100)}</b>): incassati <b>${n2(r2m(tot-last.open))} €</b>.</p>`;
+    h+='<div class="pct-wrap bl-scroll"><table><thead><tr><th>Periodo</th><th class="n">Insoluto residuo</th><th class="n">% ancora insoluto</th><th class="n">Incassato nel mese</th><th class="n">Incassato cumulato</th><th class="n">% incassato cumulato</th></tr></thead><tbody>';
+    rows.forEach((r,i)=>{const p=r.open/tot*100,w=Math.max(0,Math.min(100,p)),prev=i?rows[i-1].open:r.open;
+      h+=`<tr><td class="yr">${r.label}</td><td class="n">${n2(r2m(r.open))} €</td>`
+        +`<td class="n" style="background:linear-gradient(90deg,#F8D3CE ${w}%,transparent ${w}%)"><b>${pctFmt(p)}</b></td>`
+        +`<td class="n">${r.start?'<span class="pct-miss">—</span>':n2(r2m(prev-r.open))+' €'}</td>`
+        +`<td class="n">${r.start?'<span class="pct-miss">—</span>':n2(r2m(tot-r.open))+' €'}</td><td class="n">${r.start?'<span class="pct-miss">—</span>':pctFmt(100-p)}</td></tr>`;});
+    return h+'</tbody></table></div>';}
+  const mainBlock=items=>{if(!items.length)return '<p class="pct-note">Nessuna fattura nel periodo scelto.</p>';return (pctF.of?periodoBlock(items):curvaBlock(items));};
   function mesiPanels(){const keys=Object.keys(SCHEMA).filter(k=>uploads[k]);if(!keys.length)return '';
     let out=`<div class="pct-sec">Rientro dell'insoluto mese dopo mese</div>`
-      +`<div class="pct-opt"><label><input type="checkbox" id="pctExL"${pctExL?' checked':''}> Escludi i clienti segnati «Perso»</label></div>`;
+      +`<div class="pct-opt"><label><input type="checkbox" id="pctExL"${pctExL?' checked':''}> Escludi i clienti segnati «Perso»</label></div>`+pfBar();
     let panels='';const usable=[],skipped=[];
     keys.forEach(k=>{const lab=esc(SCHEMA[k].label);const it=incassiItems(k,pctExL);
       let h=`<div class="panel"><h3>${lab}</h3>`;
       if(!it.paidN){skipped.push(lab);
         panels+=h+`<div class="pct-warn" style="margin:12px 0 0"><b>Servono gli importi degli incassi passati.</b> Ricarica una volta l'export fatture di ${lab} (riquadro «Carica file» a sinistra): la tabella mensile viene ricostruita da sola. Annotazioni e clienti «Perso» restano invariati.</div></div>`;return;}
-      const rows=incassiMensili(it.items);usable.push(it);
+      usable.push(it);const its=inWin(it.items,pctF.f,pctF.t);const rows=incassiMensili(its);
       h+=`<p class="ph">Dati dal ${rows.length?mLabel(rows[0].m):'—'} al ${rows.length?mLabel(rows[rows.length-1].m):'—'}.</p>`;
       if(it.noAmt>0)h+=`<div class="pct-warn"><b>Mesi più vecchi sottostimati:</b> per ${it.noAmt.toLocaleString('it-IT')} fatture già incassate manca l'importo (file caricato prima di questo aggiornamento). Ricarica l'export fatture di ${lab} per completarli.</div>`;
-      panels+=h+curvaBlock(it.items)+mesiDetail(rows)+'</div>';});
-    if(usable.length>1){const all=[];usable.forEach(u=>u.items.forEach(x=>all.push(x)));const rows=incassiMensili(all);
-      out+=`<div class="panel"><h3>Tutte le società</h3><p class="ph">Somma di ${keys.filter(k=>!skipped.includes(esc(SCHEMA[k].label))).map(k=>esc(SCHEMA[k].label)).join(' + ')}${skipped.length?' · escluse (mancano gli importi): '+skipped.join(', '):''}.</p>${curvaBlock(all)}${mesiDetail(rows)}</div>`;}
+      panels+=h+mainBlock(its)+mesiDetail(rows)+'</div>';});
+    if(usable.length>1){const all0=[];usable.forEach(u=>u.items.forEach(x=>all0.push(x)));const all=inWin(all0,pctF.f,pctF.t);const rows=incassiMensili(all);
+      out+=`<div class="panel"><h3>Tutte le società</h3><p class="ph">Somma di ${keys.filter(k=>!skipped.includes(esc(SCHEMA[k].label))).map(k=>esc(SCHEMA[k].label)).join(' + ')}${skipped.length?' · escluse (mancano gli importi): '+skipped.join(', '):''}.</p>${mainBlock(all)}${mesiDetail(rows)}</div>`;}
     out+=panels;
-    out+=`<p class="pct-note"><b>Come si legge la curva di rientro.</b> Ogni riga risponde a: «delle fatture emesse, quanta parte è ancora da incassare dopo n mesi dall\'emissione?». Il 100% è tutto il fatturato considerato; la percentuale scende man mano che i clienti pagano. Sono contate solo le fatture abbastanza vecchie da aver compiuto i mesi indicati; le colonne per anno mostrano la stessa curva per le fatture emesse in quell\'anno. Una fattura conta come incassata se la «Data Incasso» è entro quei mesi. <b>Dettaglio mensile.</b> Insoluto a inizio mese = totale ivato delle fatture emesse prima del mese e non ancora incassate il 1° del mese (comprese quelle che poi sono state incassate e quelle ancora aperte oggi). Incassato nel mese = la parte di quell'insoluto incassata entro fine mese, secondo la «Data Incasso» dell'export; le fatture emesse e incassate nello stesso mese non sono contate. Ancora aperto a fine mese = differenza fra le due colonne. Gli acconti e i «Pagato» registrati a mano contano alla data che hai indicato. Il mese in corso è parziale. Se l'export non parte dalle prime fatture, i primi mesi sono sottostimati.</p>`;
+    out+=`<p class="pct-note"><b>Come si legge la curva di rientro.</b> Ogni riga risponde a: «delle fatture emesse, quanta parte è ancora da incassare dopo n mesi dall\'emissione?». Il 100% è tutto il fatturato considerato; la percentuale scende man mano che i clienti pagano. Sono contate solo le fatture abbastanza vecchie da aver compiuto i mesi indicati; le colonne per anno mostrano la stessa curva per le fatture emesse in quell\'anno. Una fattura conta come incassata se la «Data Incasso» è entro quei mesi. <b>Filtro per periodo.</b> Con «Fatture emesse dal/al» scegli quali fatture analizzare (per data di emissione). Aggiungendo «Osserva gli incassi dal/al» la tabella diventa mese per mese dentro quel periodo: parte dall\'insoluto residuo all\'inizio dell\'osservazione (solo fatture emesse prima di quella data) e mostra quanto resta e quanto si incassa; senza «al» si arriva a oggi. <b>Dettaglio mensile.</b> Insoluto a inizio mese = totale ivato delle fatture emesse prima del mese e non ancora incassate il 1° del mese (comprese quelle che poi sono state incassate e quelle ancora aperte oggi). Incassato nel mese = la parte di quell'insoluto incassata entro fine mese, secondo la «Data Incasso» dell'export; le fatture emesse e incassate nello stesso mese non sono contate. Ancora aperto a fine mese = differenza fra le due colonne. Gli acconti e i «Pagato» registrati a mano contano alla data che hai indicato. Il mese in corso è parziale. Se l'export non parte dalle prime fatture, i primi mesi sono sottostimati.</p>`;
     return out;}
   function renderPct(){const v=g('viewPct');if(!v||v.hidden)return;
     g('pctDate').textContent='Situazione al '+fmtDate(todayISO());
@@ -1045,7 +1089,9 @@ select.rc-edit{cursor:pointer}
     html+=mesiPanels();
     html+=`<p class="pct-note"><b>Come si leggono i numeri.</b> Fatturato lordo = totale ivato delle fatture emesse nell'anno solare (data fattura), al netto delle note di credito. Insoluto oggi = quanto resta da incassare, attribuito all'anno della fattura: sono esclusi i clienti segnati «Pagato», mentre acconti e correzioni a mano riducono prima le fatture più vecchie. % insoluto = insoluto ÷ fatturato lordo dello stesso anno. «Di cui persi» = parte dell'insoluto dei clienti segnati «Perso» (resta compresa nell'insoluto); la percentuale è calcolata sul totale insoluto dello stesso anno. «% persi sul fatturato» = persi ÷ fatturato lordo dello stesso anno. Il fatturato arriva dall'ultimo export caricato per ogni società, quindi gli anni mostrati sono quelli contenuti nel file.</p>`;
     g('pctBody').innerHTML=html;
-    const exl=g('pctExL');if(exl)exl.onchange=()=>{pctExL=exl.checked;renderPct();};}
+    const exl=g('pctExL');if(exl)exl.onchange=()=>{pctExL=exl.checked;renderPct();};
+    [['pfF','f'],['pfT','t'],['pfOF','of'],['pfOT','ot']].forEach(([id,k])=>{const el=g(id);if(el)el.onchange=()=>{pctF[k]=el.value||'';renderPct();};});
+    document.querySelectorAll('#pctBody [data-pf]').forEach(b=>b.onclick=()=>{pctF=Object.assign({f:'',t:'',of:'',ot:''},PF_PRE()[+b.dataset.pf]||{});renderPct();});}
   /* ---- Black Lists: clienti che pagano abitualmente oltre 90 giorni (nera) o fra 30 e 90 giorni (grigia) ----
      Giorni = data fattura -> data incasso, per le fatture gia' saldate (storico letto dal file fatture);
      per le fatture ancora aperte da almeno 30 giorni si contano i giorni trascorsi finora.
