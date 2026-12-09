@@ -255,6 +255,7 @@ svg text{font-family:var(--mono);font-size:10px;fill:var(--muted)}
 .pct-sec{font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin:30px 0 10px}
 .pct-opt{font-size:13px;margin:0 0 14px}.pct-opt label{cursor:pointer;display:inline-flex;align-items:center;gap:8px}
 .pct-sum{font-size:13px;margin:0 0 12px;line-height:1.5}
+.pct-det{margin:16px 0 0}.pct-det summary{cursor:pointer;font-size:12.5px;color:var(--muted);margin:0 0 10px}
 .pct-warn{background:#FFF6E5;border:1px solid #F3D9A4;color:#7a5a12;border-radius:10px;padding:10px 14px;font-size:12.5px;margin:0 0 14px;line-height:1.5}
 .rc-count{font-family:var(--mono);font-size:11px;letter-spacing:.04em;color:var(--muted)}
 .rc-tablewrap{overflow:auto;max-height:60vh}
@@ -980,8 +981,32 @@ select.rc-edit{cursor:pointer}
   function mesiSummary(rows){const cur=todayISO().slice(0,7);const done=rows.filter(r=>r.m<cur&&r.pct!=null).slice(-12);
     if(!done.length)return '';const so=done.reduce((q,r)=>q+r.op,0),sc=done.reduce((q,r)=>q+r.co,0);
     return `<p class="pct-sum">Ultimi ${done.length} mesi completi: in media il <b>${pctFmt(sc/so*100)}</b> dell'insoluto di inizio mese viene incassato nel mese (${n2(sc/done.length)} € al mese).</p>`;}
+  /* curva di rientro: dopo n mesi dall'emissione, che % delle fatture e' ancora insoluta */
+  const addM=(d,k)=>{const y=+d.slice(0,4),m=+d.slice(5,7)-1,dd=+d.slice(8,10),t=y*12+m+k,Y=Math.floor(t/12),M=t%12;
+    const last=new Date(Date.UTC(Y,M+1,0)).getUTCDate();return Y+'-'+String(M+1).padStart(2,'0')+'-'+String(Math.min(dd,last)).padStart(2,'0');};
+  const CURVA_K=[0,1,2,3,4,5,6,7,8,9,10,11,12,15,18,21,24,36];
+  function curvaRientro(items){const today=todayISO();
+    const years=[...new Set(items.map(x=>x.d.slice(0,4)))].sort().slice(-4);
+    const rows=CURVA_K.map(k=>{let tot=0,open=0;const by={};
+      items.forEach(x=>{const t=addM(x.d,k);if(t>today)return;const y=x.d.slice(0,4),b=by[y]||(by[y]={t:0,o:0});
+        b.t+=x.a;tot+=x.a;if(!x.p||x.p>t){open+=x.a;b.o+=x.a;}});
+      return {k,tot:r2m(tot),open:r2m(open),pct:tot>0.5?open/tot*100:null,by};}).filter(r=>r.pct!=null);
+    return {rows,years};}
+  const kLabel=k=>k===0?'All\'emissione':k+(k===1?' mese':' mesi');
+  function curvaBlock(items){const c=curvaRientro(items);if(!c.rows.length)return '<p class="pct-note">Nessun dato da mostrare.</p>';
+    const pk=k=>{const r=c.rows.find(x=>x.k===k);return r?`dopo ${k} mesi il <b>${pctFmt(r.pct)}</b>`:null;};
+    const parts=[3,6,12].map(pk).filter(Boolean);
+    let h=parts.length?`<p class="pct-sum">Di ogni 100 € fatturati resta insoluto: ${parts.join(', ')}.</p>`:'';
+    h+='<div class="pct-wrap bl-scroll"><table><thead><tr><th>Dopo</th><th class="n">Fatture considerate</th><th class="n">Ancora insoluto</th><th class="n">% ancora insoluto</th><th class="n">% incassato</th>'
+      +c.years.map(y=>`<th class="n">Emesse nel ${y}</th>`).join('')+'</tr></thead><tbody>';
+    c.rows.forEach(r=>{const w=Math.max(0,Math.min(100,r.pct));
+      h+=`<tr><td class="yr">${kLabel(r.k)}</td><td class="n">${n2(r.tot)} €</td><td class="n">${n2(r.open)} €</td>`
+        +`<td class="n" style="background:linear-gradient(90deg,#F8D3CE ${w}%,transparent ${w}%)"><b>${pctFmt(r.pct)}</b></td><td class="n">${pctFmt(100-r.pct)}</td>`
+        +c.years.map(y=>{const b=r.by[y];return `<td class="n">${b&&b.t>0.5?pctFmt(b.o/b.t*100):'<span class="pct-miss">—</span>'}</td>`;}).join('')+'</tr>';});
+    return h+'</tbody></table></div>';}
+  const mesiDetail=rows=>rows.length?`<details class="pct-det"><summary>Dettaglio mese per mese (insoluto a inizio mese e incassato nel mese)</summary>${mesiSummary(rows)}${mesiTable(rows)}</details>`:'';
   function mesiPanels(){const keys=Object.keys(SCHEMA).filter(k=>uploads[k]);if(!keys.length)return '';
-    let out=`<div class="pct-sec">Andamento mensile degli incassi sugli insoluti</div>`
+    let out=`<div class="pct-sec">Rientro dell'insoluto mese dopo mese</div>`
       +`<div class="pct-opt"><label><input type="checkbox" id="pctExL"${pctExL?' checked':''}> Escludi i clienti segnati «Perso»</label></div>`;
     let panels='';const usable=[],skipped=[];
     keys.forEach(k=>{const lab=esc(SCHEMA[k].label);const it=incassiItems(k,pctExL);
@@ -991,11 +1016,11 @@ select.rc-edit{cursor:pointer}
       const rows=incassiMensili(it.items);usable.push(it);
       h+=`<p class="ph">Dati dal ${rows.length?mLabel(rows[0].m):'—'} al ${rows.length?mLabel(rows[rows.length-1].m):'—'}.</p>`;
       if(it.noAmt>0)h+=`<div class="pct-warn"><b>Mesi più vecchi sottostimati:</b> per ${it.noAmt.toLocaleString('it-IT')} fatture già incassate manca l'importo (file caricato prima di questo aggiornamento). Ricarica l'export fatture di ${lab} per completarli.</div>`;
-      panels+=h+mesiSummary(rows)+(rows.length?mesiTable(rows):'<p class="pct-note">Nessun dato da mostrare.</p>')+'</div>';});
+      panels+=h+curvaBlock(it.items)+mesiDetail(rows)+'</div>';});
     if(usable.length>1){const all=[];usable.forEach(u=>u.items.forEach(x=>all.push(x)));const rows=incassiMensili(all);
-      out+=`<div class="panel"><h3>Tutte le società</h3><p class="ph">Somma di ${keys.filter(k=>!skipped.includes(esc(SCHEMA[k].label))).map(k=>esc(SCHEMA[k].label)).join(' + ')}${skipped.length?' · escluse (mancano gli importi): '+skipped.join(', '):''}.</p>${mesiSummary(rows)}${rows.length?mesiTable(rows):''}</div>`;}
+      out+=`<div class="panel"><h3>Tutte le società</h3><p class="ph">Somma di ${keys.filter(k=>!skipped.includes(esc(SCHEMA[k].label))).map(k=>esc(SCHEMA[k].label)).join(' + ')}${skipped.length?' · escluse (mancano gli importi): '+skipped.join(', '):''}.</p>${curvaBlock(all)}${mesiDetail(rows)}</div>`;}
     out+=panels;
-    out+=`<p class="pct-note"><b>Come si leggono le tabelle mensili.</b> Insoluto a inizio mese = totale ivato delle fatture emesse prima del mese e non ancora incassate il 1° del mese (comprese quelle che poi sono state incassate e quelle ancora aperte oggi). Incassato nel mese = la parte di quell'insoluto incassata entro fine mese, secondo la «Data Incasso» dell'export; le fatture emesse e incassate nello stesso mese non sono contate. Ancora aperto a fine mese = differenza fra le due colonne. Gli acconti e i «Pagato» registrati a mano contano alla data che hai indicato. Il mese in corso è parziale. Se l'export non parte dalle prime fatture, i primi mesi sono sottostimati.</p>`;
+    out+=`<p class="pct-note"><b>Come si legge la curva di rientro.</b> Ogni riga risponde a: «delle fatture emesse, quanta parte è ancora da incassare dopo n mesi dall\'emissione?». Il 100% è tutto il fatturato considerato; la percentuale scende man mano che i clienti pagano. Sono contate solo le fatture abbastanza vecchie da aver compiuto i mesi indicati; le colonne per anno mostrano la stessa curva per le fatture emesse in quell\'anno. Una fattura conta come incassata se la «Data Incasso» è entro quei mesi. <b>Dettaglio mensile.</b> Insoluto a inizio mese = totale ivato delle fatture emesse prima del mese e non ancora incassate il 1° del mese (comprese quelle che poi sono state incassate e quelle ancora aperte oggi). Incassato nel mese = la parte di quell'insoluto incassata entro fine mese, secondo la «Data Incasso» dell'export; le fatture emesse e incassate nello stesso mese non sono contate. Ancora aperto a fine mese = differenza fra le due colonne. Gli acconti e i «Pagato» registrati a mano contano alla data che hai indicato. Il mese in corso è parziale. Se l'export non parte dalle prime fatture, i primi mesi sono sottostimati.</p>`;
     return out;}
   function renderPct(){const v=g('viewPct');if(!v||v.hidden)return;
     g('pctDate').textContent='Situazione al '+fmtDate(todayISO());
