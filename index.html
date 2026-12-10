@@ -1868,10 +1868,24 @@ ensureGis().then(()=>{if(gisReady&&gdClientId()&&!gdTokenClient)initGoogleAuth()
   /* ---- la lista ---- */
   function solAggiungi(x){
     if(solGia(x.co,x.name))return false;
+    const cl=(state[x.co]||[]).find(c=>c.name===x.name);
+    const prima=cl?{status:cl.status||null,date:cl.date||null}:null;
     SOL.lista.push({id:'s'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),
       co:x.co,name:x.name,dal:solOggi(),perche:x.perche.slice(),ng:(x.grosse||[]).length,
-      tot:x.tot,inv:x.inv.map(iv=>({d:iv.d,num:iv.num,t:iv.t,r:iv.r}))});
-    solSave();return true;
+      tot:x.tot,inv:x.inv.map(iv=>({d:iv.d,num:iv.num,t:iv.t,r:iv.r})),prima:prima});
+    solSave();
+    /* la riga del cliente in Recupero crediti si aggiorna da sola: data di oggi
+       e stato «In attesa», cosi' il sollecito si vede anche li' senza doverlo
+       riscrivere a mano. Lo stato di prima resta scritto nella voce della lista,
+       nel caso serva tornare indietro. */
+    if(cl){
+      cl.status='In attesa';
+      cl.date=solOggi();
+      cl.paidDate=null;
+      save();
+      try{renderAll();}catch(e){}
+    }
+    return true;
   }
   function solChiudi(id,esito){
     const i=SOL.lista.findIndex(e=>e.id===id);
