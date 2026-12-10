@@ -353,6 +353,59 @@ select.rc-edit{cursor:pointer}
 .rc-panel.rc-drop-after{box-shadow:0 3px 0 0 #2C63D6}
 .rc-panel.call{border-color:#BBD3F5;margin-bottom:20px}
 .rc-panel.scad{border-color:#CADCF6;margin-top:20px}
+.sol-bg{display:inline-block;margin-left:7px;background:#C0473A;color:#fff;border-radius:999px;
+  font-size:10.5px;font-weight:700;padding:1px 6px;vertical-align:1px}
+.sol-ban{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:#FDF3E4;
+  border:1px solid #F0DCB8;border-left:3px solid #B4690E;border-radius:12px;
+  padding:13px 16px;margin:0 0 18px;font-size:13.5px;color:#7A4A08}
+.sol-ban b{color:#5C3806}
+.sol-ban .sol-b{margin-left:auto}
+.sol-form{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;padding:2px 0 12px}
+.sol-form label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:#62708A}
+.sol-form input,.sol-form select{font-family:var(--body);font-size:13.5px;border:1px solid #D7DEEA;
+  border-radius:9px;padding:7px 9px;background:#FBFCFE;color:var(--text)}
+.sol-form input:focus,.sol-form select:focus{outline:none;border-color:#0F876B;
+  box-shadow:0 0 0 3px rgba(15,135,107,.12)}
+.sol-b{font-family:var(--body);font-size:13px;border:1px solid #D7DEEA;background:#fff;
+  color:var(--text);border-radius:9px;padding:8px 13px;cursor:pointer;white-space:nowrap}
+.sol-b:hover{border-color:#9FB0C8}
+.sol-b.primo{background:#0F876B;border-color:#0F876B;color:#fff;font-weight:600}
+.sol-b.primo:hover{background:#0C6E57}
+.sol-b.pic{padding:4px 9px;font-size:12px;border-radius:7px}
+.sol-nota{font-size:12.5px;color:#62708A;line-height:1.6;margin:0 0 14px;max-width:88ch}
+.sol-c{border:1px solid #E6EBF2;border-radius:12px;padding:13px 15px;margin-bottom:10px;background:#fff}
+.sol-c.vecchio{border-color:#F0DCB8;background:#FEFAF3}
+.sol-ch{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.sol-ch .nm{font-weight:650;font-size:14.5px}
+.sol-ch .az{font-size:11.5px;color:#8A97AC}
+.sol-ch .az2{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
+.sol-p{font-size:11px;border-radius:999px;padding:2px 8px;white-space:nowrap;font-weight:600}
+.sol-p.tante{background:#E9F0F9;color:#2C63D6}
+.sol-p.grossa{background:#FDF3E4;color:#B4690E}
+.sol-p.gg{background:#FDECEB;color:#C0473A}
+.sol-p.ok{background:#E7F4EF;color:#0F876B}
+.sol-p.mu{background:#F2F5F9;color:#62708A}
+.sol-t{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:9px}
+.sol-t th{text-align:left;font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;
+  color:#8A97AC;font-weight:600;padding:0 10px 5px 0;border-bottom:1px solid #EDF1F6}
+.sol-t td{padding:6px 10px 6px 0;border-bottom:1px solid #F4F7FA}
+.sol-t td.n,.sol-t th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.sol-t tr:last-child td{border-bottom:0}
+.sol-t .sald{color:#0F876B;font-weight:600}
+.sol-vuoto{padding:22px 4px;color:#8A97AC;font-size:13.5px}
+.sol-scrim{position:fixed;inset:0;background:rgba(15,24,40,.45);display:none;z-index:9998;
+  align-items:center;justify-content:center;padding:20px}
+.sol-scrim.on{display:flex}
+.sol-box{background:#fff;border-radius:14px;max-width:640px;width:100%;max-height:86vh;
+  overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.35)}
+.sol-boxh{display:flex;align-items:center;gap:10px;padding:15px 18px;border-bottom:1px solid #EDF1F6}
+.sol-boxh h3{margin:0;font-size:15.5px}
+.sol-boxb{padding:16px 18px}
+.sol-boxb textarea{width:100%;min-height:270px;font-family:var(--body);font-size:13px;
+  line-height:1.6;border:1px solid #D7DEEA;border-radius:10px;padding:12px;color:var(--text);
+  background:#FBFCFE;resize:vertical}
+.sol-boxf{display:flex;gap:9px;flex-wrap:wrap;padding:13px 18px;border-top:1px solid #EDF1F6}
+.sol-boxf .sol-b:last-child{margin-left:auto}
 .rc-sub .scad-d{background:var(--blue)}
 .rc-sort{font-family:var(--body);font-size:12.5px;border:1px solid var(--line);border-radius:9px;padding:7px 9px;background:#FBFCFE;color:var(--text);cursor:pointer}
 .rc-pill.par{background:#E7F0FB;color:#27518f;border-color:#CADCF6}
@@ -404,7 +457,7 @@ select.rc-edit{cursor:pointer}
   <aside class="rail">
     <div class="brand"><span class="mark">Fluent<b>Finance</b></span></div>
     <span class="brand sub" id="railSub">Recupero crediti</span>
-    <div class="rc-nav" id="rcNav"><button type="button" data-view="rc" class="on">Recupero crediti</button><button type="button" data-view="pct">Percentuali d'incasso nel tempo</button><button type="button" data-view="bl">Black Lists</button></div>
+    <div class="rc-nav" id="rcNav"><button type="button" data-view="rc" class="on">Recupero crediti</button><button type="button" data-view="pct">Percentuali d'incasso nel tempo</button><button type="button" data-view="bl">Black Lists</button><button type="button" data-view="sol">Solleciti<span class="sol-bg" id="solBadge" hidden>0</span></button></div>
 
     <div id="railRC">
       <p class="tag">Insoluti per cliente ricostruiti dagli export fatture. Ogni file rifà da zero la tabella della sua azienda: fattura senza «Data Incasso» = insoluta.</p>
@@ -449,6 +502,7 @@ select.rc-edit{cursor:pointer}
       </div>
       <div class="rule"></div>
       <div class="kpis" id="rcKpis"></div>
+      <div class="sol-ban" id="solBanRC" hidden></div>
       <div id="rcFolders">
       <div class="panel rc-panel call" id="rcCallPanel" data-folder="call" hidden>
         <div class="rc-sub"><h3><span class="d call-d"></span>Da chiamare oggi</h3><div class="rc-count" id="rcCallCount"></div></div>
@@ -506,6 +560,44 @@ select.rc-edit{cursor:pointer}
       </div><!-- /rcFolders -->
       <div class="foot">Insoluto per cliente = Σ(Totale Ivato − Incassato); le note di credito sono sottratte. Le modifiche restano salvate in questo browser.</div>
     </div><!-- /viewRC -->
+    <div class="sol-scrim" id="solScrim">
+      <div class="sol-box" role="dialog" aria-modal="true">
+        <div class="sol-boxh"><h3 id="solBoxT">Bozza</h3></div>
+        <div class="sol-boxb">
+          <p class="sol-nota" style="margin:0 0 10px">Rileggila e cambiala come vuoi: questo testo non parte da solo. Quando l'hai mandata, torna indietro e premi «Segna sollecitato».</p>
+          <textarea id="solTesto"></textarea>
+        </div>
+        <div class="sol-boxf" id="solBoxF"></div>
+      </div>
+    </div>
+    <div id="viewSol" hidden>
+      <div class="head">
+        <div><h1>Verifica fatture aperte</h1></div>
+      </div>
+      <div class="rule"></div>
+      <div class="sol-ban" id="solBan" hidden></div>
+      <div class="panel rc-panel" id="solCerca">
+        <div class="rc-sub"><h3>Chi va sollecitato</h3></div>
+        <div class="sol-form">
+          <label>Azienda <select id="solCo"></select></label>
+          <label>Fatture con data dal <input type="date" id="solDa"></label>
+          <label>al <input type="date" id="solA"></label>
+          <button type="button" class="sol-b primo" id="solGo">Verifica fatture aperte</button>
+          <button type="button" class="sol-b" id="solClr">Azzera il periodo</button>
+        </div>
+        <p class="sol-nota">Si guardano le fatture <b>ancora aperte e scadute</b> — passati i 30 giorni dalla data fattura — con data dentro il periodo scelto. Entrano in elenco i clienti con <b>più di tre</b> fatture scadute, e quelli che ne hanno <b>anche una sola sopra i 200 €</b> ivati. Le note di credito si sottraggono e non fanno soglia. Chi è segnato Pagato, Perso o già dall'avvocato resta fuori.</p>
+        <div id="solEsito"></div>
+      </div>
+      <div class="panel rc-panel" id="solListaP">
+        <div class="rc-sub"><h3>Lista dei sollecitati</h3><div class="rc-count" id="solListaN"></div></div>
+        <div id="solLista"></div>
+      </div>
+      <div class="panel rc-panel" id="solStoriaP" hidden>
+        <div class="rc-sub"><h3>Chiusi</h3><div class="rc-count" id="solStoriaN"></div></div>
+        <div id="solStoria"></div>
+      </div>
+      <div class="foot">La lista dei sollecitati resta salvata in questo browser e non viene toccata dai caricamenti delle fatture: quelli servono solo a capire chi ha pagato.</div>
+    </div><!-- /viewSol -->
     <div id="viewPct" hidden>
       <div class="head">
         <div><h1>Percentuali d'incasso nel tempo</h1></div>
@@ -1145,9 +1237,10 @@ select.rc-edit{cursor:pointer}
     html+=`<p class="pct-note"><b>Come si leggono le liste.</b> Per ogni fattura si contano i giorni fra la data della fattura e la data di incasso; per le fatture ancora aperte da almeno 30 giorni si contano i giorni trascorsi finora (un cliente segnato «Pagato» non conta le fatture aperte). «Abitualmente» = giorni tipici, cioè la mediana delle fatture del cliente, e servono almeno ${BL_MIN} fatture. Lista nera: mediana oltre 90 giorni. Lista grigia: mediana da 30 a 90 giorni. Con «Tutte le società» lo stesso cliente è unito fra le società in base al nome. «Più lenta» = la fattura con più giorni; «Insoluto oggi» = quanto deve ancora, esclusi i clienti segnati «Pagato». I clienti segnati «Perso» non compaiono nelle liste.</p>`;
     g('blBody').innerHTML=html;
     g('blBody').querySelectorAll('.bl-chips button').forEach(b=>{b.onclick=()=>{blSel=b.dataset.bl;renderBl();};});}
-  function setView(v){const pct=v==='pct',bl=v==='bl';g('viewRC').hidden=pct||bl;g('viewPct').hidden=!pct;g('viewBl').hidden=!bl;
-    document.querySelectorAll('#rcNav button').forEach(b=>b.classList.toggle('on',b.dataset.view===(pct?'pct':bl?'bl':'rc')));
-    if(pct)renderPct();if(bl)renderBl();
+  function setView(v){const pct=v==='pct',bl=v==='bl',so=v==='sol';
+    g('viewRC').hidden=pct||bl||so;g('viewPct').hidden=!pct;g('viewBl').hidden=!bl;g('viewSol').hidden=!so;
+    document.querySelectorAll('#rcNav button').forEach(b=>b.classList.toggle('on',b.dataset.view===(pct?'pct':bl?'bl':so?'sol':'rc')));
+    if(pct)renderPct();if(bl)renderBl();if(so)renderSol();
     try{history.replaceState(null,'',pct?'#percentuali':bl?'#blacklists':location.pathname+location.search);}catch(e){}
     window.scrollTo(0,0);}
   function renderLawyer(){const {law}=buckets();const p=g('rcLawyerPanel');p.hidden=!law.length;if(!law.length)return;
@@ -1657,8 +1750,312 @@ g('rcBackupSave').onclick=localBackupSave;
   /* ==================================================== */
 
 ensureGis().then(()=>{if(gisReady&&gdClientId()&&!gdTokenClient)initGoogleAuth();}).catch(()=>{});
+  /* ==================== SOLLECITI ====================
+     Una domanda sola: chi va sollecitato adesso, e chi l'ho gia' sollecitato
+     e non ha ancora pagato.
+
+     Due soglie, come le ha dette Omar: piu' di tre fatture scadute, oppure
+     anche una sola fattura sopra i 200 euro ivati. Scaduta vuol dire passati
+     i 30 giorni dalla data fattura, la stessa regola del resto dell'app.
+
+     La lista dei sollecitati sta in una chiave sua: i caricamenti delle
+     fatture non la toccano mai. Servono solo a dire se chi era stato
+     sollecitato ha pagato — e qui vale la regola di Omar sui file parziali:
+     una fattura che sparisce dai dati NON e' una fattura pagata. Si conta
+     saldata solo quella che si ritrova, con il residuo a zero. */
+  const SOL_LS='fluentfinance_recupero_solleciti_v1';
+  const SOL_GG=7, SOL_SOGLIA=200, SOL_QUANTE=3;
+  let SOL={da:'',a:'',co:'',lista:[],storia:[]};
+  function solLoad(){try{const t=localStorage.getItem(SOL_LS);if(t){const p=JSON.parse(t);
+    if(p&&typeof p==='object'){SOL=Object.assign(SOL,p);SOL.lista=SOL.lista||[];SOL.storia=SOL.storia||[];}}}catch(e){}}
+  function solSave(){try{localStorage.setItem(SOL_LS,JSON.stringify(SOL));}catch(e){}}
+  const solEur=v=>(v==null||isNaN(v))?'—':(+v).toLocaleString('it-IT',
+    {useGrouping:'always',minimumFractionDigits:2,maximumFractionDigits:2})+' €';
+  const solOggi=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
+  const solGiorni=iso=>{const d=parseISO(iso);return d?Math.floor((Date.now()-d.getTime())/DAY):0;};
+  const solKey=iv=>String(iv.num||'')+'|'+String(iv.d||'');
+
+  /* le fatture aperte e scadute di un cliente, dentro il periodo scelto */
+  function solFatture(c,da,a){
+    return (c.inv||[]).filter(iv=>{
+      if(iv.c)return false;                      /* nota di credito: sottrae, non si sollecita */
+      if(!(iv.r>0.005))return false;             /* gia' incassata */
+      const et=invAge(iv.d);
+      if(et==null||et<30)return false;           /* non ancora scaduta */
+      if(da&&(!iv.d||iv.d<da))return false;
+      if(a&&(!iv.d||iv.d>a))return false;
+      return true;
+    }).sort((x,y)=>String(x.d||'').localeCompare(String(y.d||'')));
+  }
+  function solAziende(){return SOL.co==='*'?Object.keys(SCHEMA):[SOL.co||active];}
+  function solCandidati(){
+    const out=[];
+    solAziende().forEach(k=>{(state[k]||[]).forEach(c=>{
+      const st=canon(c.status);
+      if(st===PAID||st===LOST||st===LAWYER)return;
+      const inv=solFatture(c,SOL.da,SOL.a);
+      if(!inv.length)return;
+      const grosse=inv.filter(iv=>iv.t>SOL_SOGLIA);
+      const perche=[];
+      if(inv.length>SOL_QUANTE)perche.push('tante');
+      if(grosse.length)perche.push('grossa');
+      if(!perche.length)return;
+      out.push({co:k,name:c.name,inv:inv,grosse:grosse,perche:perche,
+        tot:Math.round(inv.reduce((s,iv)=>s+(iv.r||0),0)*100)/100});
+    });});
+    return out.sort((x,y)=>y.tot-x.tot);
+  }
+  const solGia=(co,name)=>SOL.lista.some(e=>e.co===co&&e.name===name);
+
+  /* ---- le bozze ---- */
+  function solRighe(inv,corte){
+    return inv.map(iv=>(corte?'• ':'  · ')+'n. '+(iv.num||'—')+' del '+fmtDate(iv.d)+
+      ' — '+solEur(iv.r)).join('\n');
+  }
+  function solMail(x){
+    const az=SCHEMA[x.co]?SCHEMA[x.co].label:'';
+    return 'Oggetto: Sollecito di pagamento — fatture scadute\n\n'+
+      'Spett.le '+x.name+',\n\n'+
+      'dai nostri conti risultano ancora aperte le seguenti fatture:\n\n'+
+      solRighe(x.inv)+'\n\n'+
+      'per un totale di '+solEur(x.tot)+'.\n\n'+
+      'Se il pagamento è già stato effettuato, le chiediamo cortesemente di segnalarcelo '+
+      'indicando data e mezzo, così da aggiornare la nostra contabilità. '+
+      'In caso contrario, la invitiamo a provvedere entro 7 giorni.\n\n'+
+      'Restiamo a disposizione per qualsiasi chiarimento.\n\n'+
+      'Cordiali saluti\n'+az;
+  }
+  function solWa(x){
+    const az=SCHEMA[x.co]?SCHEMA[x.co].label:'';
+    return 'Buongiorno '+x.name+', le scrivo da '+az+'.\n'+
+      'Le risultano ancora aperte queste fatture:\n'+
+      solRighe(x.inv,true)+'\n'+
+      'Totale '+solEur(x.tot)+'.\n'+
+      'Se ha già provveduto mi dica pure data e mezzo del pagamento, così sistemo i conti. Grazie!';
+  }
+  function solCopia(t,ok){
+    const poi=()=>{try{toast&&toast(ok||'Copiato');}catch(e){}};
+    if(navigator.clipboard&&navigator.clipboard.writeText)
+      navigator.clipboard.writeText(t).then(poi,()=>solCopiaVecchia(t)&&poi());
+    else if(solCopiaVecchia(t))poi();
+  }
+  function solCopiaVecchia(t){try{const a=document.createElement('textarea');a.value=t;
+    a.style.cssText='position:fixed;left:-9999px';document.body.appendChild(a);a.select();
+    const r=document.execCommand('copy');document.body.removeChild(a);return r;}catch(e){return false;}}
+  function solBozza(x,tipo){
+    const testo=tipo==='wa'?solWa(x):solMail(x);
+    const sc=g('solScrim');
+    g('solBoxT').textContent=(tipo==='wa'?'Messaggio WhatsApp per ':'Email per ')+x.name;
+    g('solTesto').value=testo;
+    const piede=g('solBoxF');
+    piede.innerHTML='';
+    const b1=document.createElement('button');b1.className='sol-b primo';b1.textContent='Copia il testo';
+    b1.onclick=()=>solCopia(g('solTesto').value,'Testo copiato');
+    const b2=document.createElement('a');b2.className='sol-b';
+    if(tipo==='wa'){b2.textContent='Apri WhatsApp';
+      b2.href='https://wa.me/?text='+encodeURIComponent(g('solTesto').value);}
+    else{b2.textContent='Apri nella posta';
+      const t2=g('solTesto').value, i=t2.indexOf('\n\n');
+      b2.href='mailto:?subject='+encodeURIComponent('Sollecito di pagamento — fatture scadute')+
+        '&body='+encodeURIComponent(i>0?t2.slice(i+2):t2);}
+    b2.target='_blank';b2.rel='noopener';
+    const b3=document.createElement('button');b3.className='sol-b';b3.textContent='Chiudi';
+    b3.onclick=()=>sc.classList.remove('on');
+    piede.appendChild(b1);piede.appendChild(b2);piede.appendChild(b3);
+    sc.classList.add('on');
+  }
+
+  /* ---- la lista ---- */
+  function solAggiungi(x){
+    if(solGia(x.co,x.name))return false;
+    SOL.lista.push({id:'s'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),
+      co:x.co,name:x.name,dal:solOggi(),perche:x.perche.slice(),ng:(x.grosse||[]).length,
+      tot:x.tot,inv:x.inv.map(iv=>({d:iv.d,num:iv.num,t:iv.t,r:iv.r}))});
+    solSave();return true;
+  }
+  function solChiudi(id,esito){
+    const i=SOL.lista.findIndex(e=>e.id===id);
+    if(i<0)return;
+    const e=SOL.lista.splice(i,1)[0];
+    e.fino=solOggi();e.esito=esito;
+    SOL.storia.unshift(e);
+    if(SOL.storia.length>200)SOL.storia.length=200;
+    solSave();
+  }
+  /* com'e' andata a finire: si guarda nei dati di adesso, fattura per fattura.
+     Una fattura che non si ritrova NON vale pagata — i file parziali non
+     dicono niente delle fatture che non contengono. */
+  function solStato(e){
+    const cl=(state[e.co]||[]).find(c=>c.name===e.name);
+    if(!cl)return {saldate:0,aperte:0,perse:(e.inv||[]).length,resta:e.tot,cliente:null};
+    const mappa={};(cl.inv||[]).forEach(iv=>{mappa[solKey(iv)]=iv;});
+    let saldate=0,aperte=0,perse=0,resta=0;
+    (e.inv||[]).forEach(iv=>{
+      const ora=mappa[solKey(iv)];
+      if(!ora){perse++;resta+=iv.r||0;return;}
+      if((ora.r||0)<=0.005)saldate++;else{aperte++;resta+=ora.r||0;}
+    });
+    const pagato=canon(cl.status)===PAID;
+    return {saldate:saldate,aperte:aperte,perse:perse,resta:Math.round(resta*100)/100,
+            cliente:cl,pagato:pagato};
+  }
+  /* chi ha saldato tutto esce da solo: e' la seconda strada che voleva Omar,
+     quella che non chiede di ricordarsi di spuntare niente */
+  function solSciogli(){
+    let n=0;
+    SOL.lista.slice().forEach(e=>{
+      const st=solStato(e);
+      if(!st.cliente)return;
+      if(st.aperte===0&&st.perse===0&&st.saldate>0){solChiudi(e.id,'saldato');n++;return;}
+      if(st.pagato&&st.aperte===0){solChiudi(e.id,'segnato Pagato');n++;}
+    });
+    return n;
+  }
+  const solScaduti=()=>SOL.lista.filter(e=>solGiorni(e.dal)>=SOL_GG);
+
+  /* ---- disegno ---- */
+  function solAvviso(){
+    const v=solScaduti();
+    [['solBan',true],['solBanRC',false]].forEach(([id,dentro])=>{
+      const b=g(id);if(!b)return;
+      if(!v.length){b.hidden=true;b.innerHTML='';return;}
+      b.hidden=false;
+      b.innerHTML='<div><b>'+v.length+(v.length===1?' cliente sollecitato':' clienti sollecitati')+
+        ' da più di '+SOL_GG+' giorni</b> e non risulta ancora pagato: '+
+        esc(v.slice(0,4).map(e=>e.name+' ('+solGiorni(e.dal)+' gg)').join(' · '))+
+        (v.length>4?' e altri '+(v.length-4):'')+'.</div>'+
+        (dentro?'':'<button type="button" class="sol-b" data-solvai="1">Vai ai solleciti</button>');
+      if(!dentro){const bt=b.querySelector('[data-solvai]');if(bt)bt.onclick=()=>setView('sol');}
+    });
+    const bg=g('solBadge');
+    if(bg){bg.hidden=!v.length;bg.textContent=v.length;}
+  }
+  function solCarta(x,dentro){
+    const az=SCHEMA[x.co]?SCHEMA[x.co].label:'';
+    const tante=x.perche.indexOf('tante')>=0,grossa=x.perche.indexOf('grossa')>=0;
+    let h='<div class="sol-c'+(dentro&&solGiorni(x.dal)>=SOL_GG?' vecchio':'')+'">';
+    h+='<div class="sol-ch"><span class="nm">'+esc(x.name)+'</span>'+
+       '<span class="az">'+esc(az)+'</span>';
+    if(tante)h+='<span class="sol-p tante">'+x.inv.length+' fatture scadute</span>';
+    if(grossa){
+      const ng=x.grosse?x.grosse.length:(x.ng||(x.inv||[]).filter(iv=>iv.t>SOL_SOGLIA).length||1);
+      h+='<span class="sol-p grossa">'+ng+(ng===1?' fattura':' fatture')+
+         ' sopra i '+SOL_SOGLIA+' €</span>';
+    }
+    h+='<span class="sol-p mu">'+solEur(x.tot)+' aperti</span>';
+    h+='<span class="az2">';
+    if(dentro){
+      const st=solStato(x),gg=solGiorni(x.dal);
+      h+='<span class="sol-p '+(gg>=SOL_GG?'gg':'mu')+'">sollecitato il '+fmtDate(x.dal)+
+         ' · '+gg+(gg===1?' giorno':' giorni')+'</span>';
+      if(st.saldate)h+='<span class="sol-p ok">'+st.saldate+' saldate</span>';
+      h+='<button type="button" class="sol-b pic" data-solpag="'+esc(x.id)+'">Ha pagato</button>'+
+         '<button type="button" class="sol-b pic" data-soltogli="'+esc(x.id)+'">Togli</button>'+
+         '<button type="button" class="sol-b pic" data-solmail2="'+esc(x.id)+'">Risollecita</button>';
+    }else{
+      h+='<button type="button" class="sol-b pic" data-solmail="'+esc(x.name)+'" data-co="'+esc(x.co)+'">Bozza email</button>'+
+         '<button type="button" class="sol-b pic" data-solwa="'+esc(x.name)+'" data-co="'+esc(x.co)+'">Bozza WhatsApp</button>'+
+         '<button type="button" class="sol-b pic primo" data-soladd="'+esc(x.name)+'" data-co="'+esc(x.co)+'">Segna sollecitato</button>';
+    }
+    h+='</span></div>';
+    h+='<table class="sol-t"><thead><tr><th>Numero</th><th>Data</th><th class="n">Totale ivato</th>'+
+       '<th class="n">Ancora aperto</th>'+(dentro?'<th>Adesso</th>':'')+'</tr></thead><tbody>';
+    const st2=dentro?solStato(x):null;
+    const mappa={};
+    if(st2&&st2.cliente)(st2.cliente.inv||[]).forEach(iv=>{mappa[solKey(iv)]=iv;});
+    x.inv.forEach(iv=>{
+      let ora='';
+      if(dentro){
+        const q=mappa[solKey(iv)];
+        ora=!st2.cliente?'<span class="sol-p mu">cliente non nei dati</span>'
+          :!q?'<span class="sol-p mu">non nei file caricati</span>'
+          :(q.r||0)<=0.005?'<span class="sald">saldata</span>'
+          :'<span class="sol-p mu">aperta '+solEur(q.r)+'</span>';
+      }
+      h+='<tr><td>'+esc(iv.num||'—')+'</td><td>'+fmtDate(iv.d)+'</td>'+
+         '<td class="n">'+solEur(iv.t)+'</td><td class="n">'+solEur(iv.r)+'</td>'+
+         (dentro?'<td>'+ora+'</td>':'')+'</tr>';
+    });
+    h+='</tbody></table></div>';
+    return h;
+  }
+  function renderSol(){
+    const sel=g('solCo');
+    if(sel&&!sel.options.length){
+      Object.keys(SCHEMA).forEach(k=>{const o=document.createElement('option');
+        o.value=k;o.textContent=SCHEMA[k].label;sel.appendChild(o);});
+      const o=document.createElement('option');o.value='*';o.textContent='Tutte le società';sel.appendChild(o);
+      sel.value=SOL.co||active;SOL.co=sel.value;
+    }
+    if(g('solDa'))g('solDa').value=SOL.da||'';
+    if(g('solA'))g('solA').value=SOL.a||'';
+    const sciolti=solSciogli();
+    solAvviso();
+    const cand=solCandidati().filter(x=>!solGia(x.co,x.name));
+    const es=g('solEsito');
+    if(es){
+      if(!SOL.cercato){
+        es.innerHTML='<div class="sol-vuoto">Scegli il periodo e premi <b>Verifica fatture aperte</b>.</div>';
+      }else if(!cand.length){
+        es.innerHTML='<div class="sol-vuoto">Nessun cliente da sollecitare con questi criteri'+
+          (SOL.da||SOL.a?' nel periodo scelto':'')+'. Chi è già nella lista qui sotto non viene riproposto.</div>';
+      }else{
+        es.innerHTML='<p class="sol-nota" style="margin-bottom:12px"><b>'+cand.length+
+          (cand.length===1?' cliente':' clienti')+'</b> da sollecitare, per '+
+          solEur(cand.reduce((s,x)=>s+x.tot,0))+' ancora aperti. Rivedi la bozza, mandala tu, '+
+          'poi premi «Segna sollecitato»: da lì parte il conteggio dei '+SOL_GG+' giorni.</p>'+
+          cand.map(x=>solCarta(x,false)).join('');
+      }
+    }
+    const li=g('solLista'),n=g('solListaN');
+    if(n)n.textContent=SOL.lista.length?SOL.lista.length+(SOL.lista.length===1?' cliente':' clienti'):'';
+    if(li)li.innerHTML=!SOL.lista.length
+      ?'<div class="sol-vuoto">Non hai ancora segnato nessuno come sollecitato.</div>'
+      :SOL.lista.slice().sort((a,b)=>String(a.dal).localeCompare(String(b.dal)))
+        .map(e=>solCarta(e,true)).join('');
+    const sp=g('solStoriaP'),sb=g('solStoria'),sn=g('solStoriaN');
+    if(sp){sp.hidden=!SOL.storia.length;
+      if(sn)sn.textContent=SOL.storia.length+(SOL.storia.length===1?' chiuso':' chiusi');
+      if(sb)sb.innerHTML='<table class="sol-t"><thead><tr><th>Cliente</th><th>Società</th>'+
+        '<th>Sollecitato il</th><th>Chiuso il</th><th class="n">Era aperto</th><th>Come è finita</th></tr></thead><tbody>'+
+        SOL.storia.map(e=>'<tr><td>'+esc(e.name)+'</td><td>'+esc(SCHEMA[e.co]?SCHEMA[e.co].label:'')+'</td>'+
+          '<td>'+fmtDate(e.dal)+'</td><td>'+fmtDate(e.fino)+'</td><td class="n">'+solEur(e.tot)+'</td>'+
+          '<td>'+(e.esito==='saldato'?'<span class="sald">saldata dai file caricati</span>':esc(e.esito||''))+'</td></tr>').join('')+
+        '</tbody></table>';}
+    if(sciolti)try{toast&&toast(sciolti===1?'Un cliente ha saldato: tolto dalla lista'
+      :sciolti+' clienti hanno saldato: tolti dalla lista');}catch(e){}
+  }
+
+  /* ---- comandi ---- */
+  function solCand(co,name){return solCandidati().find(x=>x.co===co&&x.name===name);}
+  document.addEventListener('click',ev=>{
+    const t=ev.target.closest?ev.target.closest('[data-solmail],[data-solwa],[data-soladd],[data-solpag],[data-soltogli],[data-solmail2]'):null;
+    if(!t)return;
+    let v;
+    if((v=t.getAttribute('data-solmail'))){const x=solCand(t.getAttribute('data-co'),v);if(x)solBozza(x,'mail');return;}
+    if((v=t.getAttribute('data-solwa'))){const x=solCand(t.getAttribute('data-co'),v);if(x)solBozza(x,'wa');return;}
+    if((v=t.getAttribute('data-soladd'))){const x=solCand(t.getAttribute('data-co'),v);
+      if(x&&solAggiungi(x)){renderSol();try{toast&&toast(v+' è nella lista dei sollecitati');}catch(e){}}return;}
+    if((v=t.getAttribute('data-solpag'))){solChiudi(v,'segnato a mano');renderSol();return;}
+    if((v=t.getAttribute('data-soltogli'))){solChiudi(v,'tolto a mano');renderSol();return;}
+    if((v=t.getAttribute('data-solmail2'))){const e=SOL.lista.find(z=>z.id===v);
+      if(e)solBozza({co:e.co,name:e.name,inv:e.inv,tot:solStato(e).resta||e.tot,perche:e.perche||[]},'mail');return;}
+  });
+  solLoad();
+  /* un appiglio per le prove e per i controlli: da fuori si legge e si comanda,
+     non si tocca nessun dato delle fatture */
+  window.FFREC={sol:()=>SOL,salva:solSave,render:renderSol,chiudi:solChiudi,
+    candidati:solCandidati,stato:()=>state,el:g,bozzaMail:solMail,bozzaWa:solWa,
+    fatture:solFatture,scaduti:solScaduti};
+
   ensureGrips();applyFolderOrder();
   renderAll();
+  if(g('solGo'))g('solGo').onclick=()=>{SOL.da=(g('solDa')||{}).value||'';SOL.a=(g('solA')||{}).value||'';
+    SOL.co=(g('solCo')||{}).value||active;SOL.cercato=true;solSave();renderSol();};
+  if(g('solClr'))g('solClr').onclick=()=>{SOL.da=SOL.a='';g('solDa').value='';g('solA').value='';solSave();renderSol();};
+  if(g('solCo'))g('solCo').onchange=e=>{SOL.co=e.target.value;solSave();if(SOL.cercato)renderSol();};
+  if(g('solScrim'))g('solScrim').addEventListener('click',e=>{if(e.target===g('solScrim'))g('solScrim').classList.remove('on');});
+  renderSol();
 })();
 </script>
 </body>
