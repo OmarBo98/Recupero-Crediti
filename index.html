@@ -7,6 +7,311 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
 /* =========================================================================
+   FLUENT · ARCHIVIO DEI FILE
+   Un file caricato in un'app ce l'hanno tutte le app che hanno quel box.
+
+   Tutte le app stanno sullo stesso dominio, quindi possono condividere un
+   archivio: qui dentro finisce il file vero (non solo il nome), con il box
+   in cui è stato caricato, i mesi che copre e chi l'ha caricato.
+
+   Il box è il nome del riquadro, uguale in tutte le app: "emesse",
+   "ricevute", "banca", "consumi", "buste", "presenze", "ddt", "f24"…
+   Quando il riquadro riguarda una sola azienda o una sola cassa, il box
+   porta anche quella: "banca|contanti", "emesse|NSA".
+
+   Chi lo usa:
+     FluentArchivio.registra({box, file, da, mesi})     dopo l'Applica
+     FluentArchivio.nuovi("quadratura", ["banca"])      cosa non ho ancora
+     FluentArchivio.prendi(id)                          riavere il File
+     FluentArchivio.applicato("quadratura", id)         segnare fatto
+     FluentArchivio.grigliaHTML({boxes, anno, eti})     i mesi a colpo d'occhio
+   ========================================================================= */
+(function(){
+"use strict";
+if (window.FluentArchivio) return;
+
+const DB = "fluent_archivio", VER = 1, STORE = "file";
+const MESI = ["gen","feb","mar","apr","mag","giu","lug","ago","set","ott","nov","dic"];
+const MESI_L = ["gennaio","febbraio","marzo","aprile","maggio","giugno",
+                "luglio","agosto","settembre","ottobre","novembre","dicembre"];
+/* "2026-01, 2026-02, … 2026-11" non si legge: diventa "gen–nov 2026" */
+function periodo(mesi){
+  if (!mesi || !mesi.length) return "";
+  const v = mesi.slice().sort();
+  const pezzo = k => MESI[+k.slice(5, 7) - 1];
+  const anni = {};
+  v.forEach(k => { (anni[k.slice(0, 4)] = anni[k.slice(0, 4)] || []).push(k); });
+  return Object.keys(anni).sort().map(a => {
+    const m = anni[a];
+    if (m.length === 1) return pezzo(m[0]) + " " + a;
+    const primo = +m[0].slice(5, 7), ultimo = +m[m.length - 1].slice(5, 7);
+    const pieno = (ultimo - primo + 1) === m.length;
+    return pieno ? pezzo(m[0]) + "–" + pezzo(m[m.length - 1]) + " " + a
+                 : m.map(pezzo).join(" ") + " " + a;
+  }).join(" · ");
+}
+
+const esc = s => String(s == null ? "" : s)
+  .replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+
+let apertura = null;
+function apri(){
+  if (apertura) return apertura;
+  apertura = new Promise((ok, no) => {
+    let r;
+    try { r = indexedDB.open(DB, VER); } catch(e){ return no(e); }
+    r.onupgradeneeded = e => {
+      const db = e.target.result;
+      if (!db.objectStoreNames.contains(STORE)){
+        const s = db.createObjectStore(STORE, {keyPath:"id"});
+        s.createIndex("box", "box", {unique:false});
+      }
+    };
+    r.onsuccess = () => ok(r.result);
+    r.onerror = () => no(r.error);
+  }).catch(e => { apertura = null; throw e; });
+  return apertura;
+}
+function tx(modo, fn){
+  return apri().then(db => new Promise((ok, no) => {
+    const t = db.transaction(STORE, modo);
+    const s = t.objectStore(STORE);
+    let esito;
+    try { esito = fn(s); } catch(e){ return no(e); }
+    t.oncomplete = () => ok(esito && esito.__req ? esito.__req.result : esito);
+    t.onerror = () => no(t.error);
+  }));
+}
+const req = r => { const o = {__req:r}; return o; };
+
+/* la chiave: stesso box, stesso nome, stesso peso = stesso file */
+const chiave = (box, file) => box + "|" + (file.name || "") + "|" + (file.size || 0);
+
+/* chi ha già applicato che cosa: una riga per app, nel browser */
+const K_APP = "fluent_archivio_applicati_";
+function applicati(app){
+  try { return JSON.parse(localStorage.getItem(K_APP + app) || "[]"); }
+  catch(e){ return []; }
+}
+function segna(app, id, togli){
+  let v = applicati(app);
+  v = v.filter(x => x !== id);
+  if (!togli) v.push(id);
+  try { localStorage.setItem(K_APP + app, JSON.stringify(v.slice(-400))); } catch(e){}
+}
+
+/* i mesi coperti, come "2026-03" */
+function mesiDaDate(date){
+  const s = {};
+  (date || []).forEach(d => {
+    if (!d) return;
+    const x = (d instanceof Date) ? d : new Date(d);
+    if (isNaN(x)) return;
+    s[x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0")] = 1;
+  });
+  return Object.keys(s).sort();
+}
+
+const FluentArchivio = {
+
+  /* mette il file nell'archivio comune. Lo stesso file ricaricato
+     sostituisce quello di prima, e torna «nuovo» per tutte le app. */
+  registra(o){
+    o = o || {};
+    const file = o.file;
+    if (!file || !o.box) return Promise.resolve(null);
+    const id = chiave(o.box, file);
+    const rec = {
+      id, box:o.box, nome:file.name || "senza nome", peso:file.size || 0,
+      tipo:file.type || "", quando:Date.now(), da:o.da || "",
+      mesi:(o.mesi || []).slice(0, 36), dati:file
+    };
+    return tx("readwrite", s => s.put(rec))
+      .then(() => { segna(o.da || "", id); return id; })
+      .catch(() => null);
+  },
+
+  /* tutto quello che c'è, eventualmente solo per certi box */
+  elenco(boxes){
+    return tx("readonly", s => req(s.getAll()))
+      .then(v => (v || [])
+        .filter(r => !boxes || !boxes.length || boxes.some(b => r.box === b || r.box.indexOf(b + "|") === 0))
+        .sort((a, b) => b.quando - a.quando))
+      .catch(() => []);
+  },
+
+  /* quello che questa app non ha ancora applicato */
+  nuovi(app, boxes){
+    const fatti = applicati(app);
+    return this.elenco(boxes).then(v => v.filter(r => fatti.indexOf(r.id) < 0));
+  },
+
+  prendi(id){
+    return tx("readonly", s => req(s.get(id)))
+      .then(r => r ? { rec:r, file:new File([r.dati], r.nome, {type:r.tipo}) } : null)
+      .catch(() => null);
+  },
+
+  applicato(app, id){ segna(app, id); },
+  daRifare(app, id){ segna(app, id, true); },
+
+  rimuovi(id){ return tx("readwrite", s => s.delete(id)).catch(() => null); },
+
+  svuota(){ return tx("readwrite", s => s.clear()).catch(() => null); },
+
+  mesiDaDate,
+
+  /* quanto pesa tutto l'archivio, per dirlo in pagina */
+  peso(){
+    return this.elenco().then(v => v.reduce((a, r) => a + (r.peso || 0), 0));
+  },
+
+  /* ─────────── i mesi a colpo d'occhio ───────────
+     righe = i tipi di documento, colonne = i dodici mesi.
+     Una cella piena vuol dire «quel documento per quel mese ce l'ho». */
+  grigliaHTML(o){
+    o = o || {};
+    const anno = o.anno || new Date().getFullYear();
+    const eti = o.eti || {};
+    const righe = o.boxes || [];
+    const dati = o.dati || {};
+    const titolo = o.titolo !== undefined ? o.titolo : "Documenti caricati, mese per mese";
+
+    let vuoti = 0, pieni = 0;
+    const corpo = righe.map(b => {
+      const per = dati[b] || {};
+      const celle = MESI.map((m, i) => {
+        const k = anno + "-" + String(i + 1).padStart(2, "0");
+        const v = per[k];
+        if (v){ pieni++; } else { vuoti++; }
+        const t = v ? (v.n > 1 ? String(v.n) : "\u2713") : "";
+        const tit = v ? esc((v.nomi || []).slice(0, 4).join("\n")) : "manca " + MESI_L[i] + " " + anno;
+        return `<td class="fa-c${v ? " on" : ""}" title="${tit}"><span>${t || "·"}</span></td>`;
+      }).join("");
+      return `<tr><th scope="row">${esc(eti[b] || b)}</th>${celle}</tr>`;
+    }).join("");
+
+    return `<div class="fa-griglia">
+      ${titolo ? `<div class="fa-t"><h4>${esc(titolo)}</h4>
+        <span class="fa-n">${pieni} presenti · ${vuoti} mancanti nel ${anno}</span>
+        ${o.anni && o.anni.length > 1 ? `<select class="fa-anno" data-fa="anno">${
+          o.anni.map(a => `<option value="${a}"${a === anno ? " selected" : ""}>${a}</option>`).join("")
+        }</select>` : ""}</div>` : ""}
+      <div class="fa-scorri"><table class="fa-tab"><thead><tr><th class="fa-ang"></th>${
+        MESI.map(m => `<th>${m}</th>`).join("")
+      }</tr></thead><tbody>${corpo}</tbody></table></div>
+    </div>`;
+  },
+
+  /* la stessa griglia, ma costruita leggendo l'archivio */
+  griglia(o){
+    o = o || {};
+    return this.elenco(o.boxes).then(v => {
+      const dati = {}, anni = {};
+      (o.boxes || []).forEach(b => dati[b] = {});
+      v.forEach(r => {
+        const b = (o.boxes || []).filter(x => r.box === x || r.box.indexOf(x + "|") === 0)[0];
+        if (!b) return;
+        (r.mesi && r.mesi.length ? r.mesi : []).forEach(k => {
+          anni[k.slice(0, 4)] = 1;
+          const c = dati[b][k] || (dati[b][k] = {n:0, nomi:[]});
+          c.n++; if (c.nomi.indexOf(r.nome) < 0) c.nomi.push(r.nome);
+        });
+      });
+      const elenco = Object.keys(anni).sort();
+      const anno = o.anno || (elenco.length ? +elenco[elenco.length - 1] : new Date().getFullYear());
+      return this.grigliaHTML(Object.assign({}, o, {dati, anno,
+        anni: elenco.length ? elenco.map(Number) : [anno]}));
+    });
+  },
+
+  /* mette la griglia dentro un elemento e la tiene aggiornata */
+  mostra(host, o){
+    const el = (typeof host === "string") ? document.getElementById(host) : host;
+    if (!el) return Promise.resolve();
+    return this.griglia(o).then(h => {
+      el.innerHTML = h;
+      const sel = el.querySelector('[data-fa="anno"]');
+      if (sel) sel.onchange = () => this.mostra(el, Object.assign({}, o, {anno:+sel.value}));
+    });
+  },
+
+  /* ─────────── «c'è già, caricato altrove» ───────────
+     L'elenco dei file che stanno nell'archivio e che quest'app non ha
+     ancora preso. Ognuno con un bottone: il file non viene applicato di
+     nascosto, passa dalla solita anteprima. */
+  altroveHTML(recs, eti){
+    if (!recs || !recs.length) return "";
+    eti = eti || {};
+    const q = recs.length === 1 ? "Un documento caricato" : recs.length + " documenti caricati";
+    return `<div class="fa-altrove">
+      <div class="fa-a-t">${q} nelle altre app, in riquadri che ci sono anche qui.
+        Non serve ritrovare i file: puoi applicarli da qui.</div>
+      ${recs.map(r => `<div class="fa-a-r">
+        <span class="fa-a-n" title="${esc(r.nome)}">${esc(r.nome)}</span>
+        <span class="fa-a-d">${esc(eti[r.box.split("|")[0]] || r.box)}${
+          r.da ? " · da " + esc(r.da) : ""}${
+          r.mesi && r.mesi.length ? " · " + periodo(r.mesi) : ""}</span>
+        <button type="button" class="fa-a-b" data-fa-usa="${esc(r.id)}">Applica anche qui</button>
+      </div>`).join("")}
+    </div>`;
+  },
+
+  /* quelli che quest'app non ha ancora preso */
+  altrove(app, boxes){ return this.nuovi(app, boxes); },
+
+  stile(){
+    if (document.getElementById("fa-css")) return;
+    const s = document.createElement("style");
+    s.id = "fa-css";
+    s.textContent = `
+.fa-griglia{margin-top:14px;font-family:ui-sans-serif,system-ui,"Segoe UI",Inter,Roboto,sans-serif}
+.fa-t{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.fa-t h4{margin:0;font-size:13.5px;font-weight:650;letter-spacing:-.01em;color:#0f1720}
+.fa-n{font-size:12px;color:#7a8792}
+.fa-anno{margin-left:auto;font-family:inherit;font-size:12.5px;padding:3px 7px;border:1px solid #cdd6dd;
+  border-radius:7px;background:#fff;color:#0f1720}
+.fa-scorri{overflow-x:auto;border:1px solid #e3e8ec;border-radius:10px;background:#fff}
+.fa-tab{border-collapse:separate;border-spacing:0;width:100%;table-layout:fixed;min-width:560px}
+.fa-tab th,.fa-tab td{padding:0;margin:0}
+.fa-tab thead th{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:#7a8792;
+  font-weight:650;text-align:center;padding:7px 0 6px;border-bottom:1px solid #e3e8ec;width:7.1%}
+.fa-tab thead th.fa-ang{width:14.8%;min-width:112px;border-right:1px solid #e3e8ec}
+.fa-tab tbody th{font-size:12px;font-weight:550;color:#0f1720;text-align:left;padding:7px 10px;
+  border-right:1px solid #e3e8ec;border-bottom:1px solid #f1f4f6;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;background:#fafbfc}
+.fa-tab tbody tr:last-child th,.fa-tab tbody tr:last-child td{border-bottom:0}
+.fa-c{border-bottom:1px solid #f1f4f6;border-right:1px solid #f6f8f9;text-align:center;height:30px}
+.fa-c span{display:block;font-size:10.5px;line-height:30px;color:#c3ccd3;
+  overflow:hidden;white-space:nowrap}
+.fa-c.on{background:#e7f4ef}
+.fa-c.on span{color:#076b50;font-weight:600}
+.fa-tab tbody tr:hover td{background:#fbfcfd}
+.fa-tab tbody tr:hover td.on{background:#dcefe7}
+@media(max-width:560px){.fa-tab{min-width:520px}.fa-tab tbody th{font-size:11px;padding:6px 8px}}
+.fa-altrove{margin-top:14px;border:1px solid #bfe3d6;background:#f3faf7;border-radius:10px;
+  padding:11px 13px;font-family:ui-sans-serif,system-ui,"Segoe UI",Inter,Roboto,sans-serif}
+.fa-a-t{font-size:12.5px;color:#076b50;margin-bottom:8px;line-height:1.45}
+.fa-a-r{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:5px 0;
+  border-top:1px solid #dcefe7}
+.fa-a-r:first-of-type{border-top:0}
+.fa-a-n{font-size:13px;font-weight:550;color:#0f1720;max-width:300px;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.fa-a-d{font-size:11.5px;color:#7a8792;flex:1;min-width:120px}
+.fa-a-b{appearance:none;border:1px solid #0a8a66;background:#0a8a66;color:#fff;font-family:inherit;
+  font-size:12.5px;font-weight:600;padding:5px 11px;border-radius:7px;cursor:pointer}
+.fa-a-b:hover{background:#076b50}
+.fa-a-b[disabled]{opacity:.5;cursor:default}`;
+    document.head.appendChild(s);
+  }
+};
+
+FluentArchivio.stile();
+window.FluentArchivio = FluentArchivio;
+})();
+</script>
+<script>
+/* =========================================================================
    FLUENT · CARICATORE
    Un solo modo di caricare i file in tutte le app, preso da come funziona
    il previsionale: niente entra nei dati prima che tu abbia visto che cosa
@@ -240,6 +545,19 @@ function mesiCoperti(letto){
   return {per, somma, fuori, illeggibili, anni};
 }
 
+/* i mesi che il file copre, come "2026-03": servono all'archivio comune
+   per dire a colpo d'occhio quali mesi hai e quali ti mancano */
+function mesiYM(letto){
+  if (letto.mesiNoti && letto.mesiNoti.length) return letto.mesiNoti.slice(0, 36);
+  if (letto.tipo !== "tabella" || letto.iData < 0) return [];
+  const s = {};
+  letto.righe.forEach(r => {
+    const d = dataDi(r[letto.iData]);
+    if (d) s[d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0")] = 1;
+  });
+  return Object.keys(s).sort().slice(0, 36);
+}
+
 function anteprimaHTML(letto, opz, extra){
   const f = letto.file;
   let h = `<div class="fup-f"><b>${esc(f.name)}</b><span>${peso(f.size)}</span>`;
@@ -406,6 +724,13 @@ const FluentUp = {
         if (!b || b.disabled) return;
         if (b.dataset.fup === "no") return chiudi(false);
         b.disabled = true; b.textContent = "Applico…";
+        /* il file entra nell'archivio comune: così ce l'hanno anche le
+           altre app che hanno questo stesso riquadro */
+        if (opz.box && window.FluentArchivio && !opz.nonArchiviare){
+          letti.forEach(l => FluentArchivio.registra({
+            box: opz.box, file: l.file, da: opz.app || "", mesi: mesiYM(l)
+          }));
+        }
         chiudi(true);
       });
       setTimeout(() => { if (!bSi.disabled) bSi.focus(); }, 30);
@@ -421,8 +746,40 @@ const FluentUp = {
     };
   },
 
+  /* Quello che le altre app hanno caricato in questo stesso riquadro.
+     `applica` riceve l'elenco dei file, uno per volta, e fa quello che
+     farebbe con un file appena trascinato. Chi chiama decide se farlo
+     da solo all'avvio o dietro un bottone. */
+  ritira(app, box, applica, opz){
+    opz = opz || {};
+    if (!window.FluentArchivio || !app || !box) return Promise.resolve(0);
+    const elenco = Array.isArray(box) ? box : [box];
+    return FluentArchivio.nuovi(app, elenco).then(nuovi => {
+      if (!nuovi.length) return 0;
+      let fatti = 0;
+      return nuovi.reduce((p, r) => p.then(() =>
+        FluentArchivio.prendi(r.id).then(x => {
+          if (!x) return;
+          return Promise.resolve(applica(x.file, r)).then(() => {
+            FluentArchivio.applicato(app, r.id); fatti++;
+          }).catch(e => console.warn("archivio:", r.nome, e));
+        })
+      ), Promise.resolve()).then(() => fatti);
+    }).catch(() => 0);
+  },
+
+  /* la barra «ci sono documenti caricati altrove» */
+  barraHTML(n){
+    if (!n) return "";
+    return `<div class="fup-m ok" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <span>${n === 1 ? "C'è un documento caricato" : "Ci sono " + n + " documenti caricati"}
+      in un'altra app, in questo stesso riquadro.</span>
+      <button class="fup-b si" data-fup="ritira" style="padding:5px 12px;font-size:13px">Applica anche qui</button>
+    </div>`;
+  },
+
   /* a disposizione di chi vuole leggere un file con le stesse regole */
-  leggi, aoaDaBytes, numeroDi, dataDi
+  leggi, aoaDaBytes, numeroDi, dataDi, mesiYM
 };
 
 window.FluentUp = FluentUp;
@@ -893,6 +1250,8 @@ select.rc-edit{cursor:pointer}
       <div class="docgrid" id="rcUploaders"></div>
       <input type="file" id="rcFile" accept=".xls,.xlsx" hidden>
       <div class="rc-hint" id="rcHint"></div>
+      <div id="mesiArch"></div>
+      <div id="altroveArch"></div>
 
       <button class="btn ghost" id="rcChartBtn">Grafici e andamenti</button>
       <button class="btn" id="rcExport">Esporta .xlsx</button>
@@ -1799,11 +2158,20 @@ select.rc-edit{cursor:pointer}
         res({ header:header, ci:ci, righe:corpo.filter(r=>r&&r.some(c=>c!==''&&c!=null)).length,
               fc:aggregate(corpo,ci), fat:fatturatoPerAnno(corpo,ci), fatM:fatturatoPerMese(corpo,ci),
               from:primaDataFile(corpo,ci), hist:storicoIncassi(corpo,ci),
+              mesiCoperti: mesiDelFile(corpo,ci),
               senzaDinc: ci.dinc<0 });
         }catch(err){ res({errore:'Non riesco a leggere il file: '+(err&&err.message||err)}); }
       };
       r.readAsArrayBuffer(file);
     });
+  }
+
+  /* i mesi che il file copre, per la griglia dei documenti */
+  function mesiDelFile(corpo,ci){
+    if(ci.date<0) return [];
+    const s={};
+    corpo.forEach(r=>{ const iso=toISO(r[ci.date]); if(iso) s[String(iso).slice(0,7)]=1; });
+    return Object.keys(s).sort().slice(0,36);
   }
 
   /* che cosa cambia, detto prima di cambiarlo */
@@ -1828,6 +2196,29 @@ select.rc-edit{cursor:pointer}
     return out;
   }
 
+  /* i mesi coperti dai file caricati, e quelli che stanno nelle altre app */
+  function disegnaArchivio(){
+    if(!window.FluentArchivio) return;
+    const aziende=Object.keys(SCHEMA||{});
+    const boxes=aziende.map(a=>'emesse|'+a);
+    const eti={}; aziende.forEach(a=>eti['emesse|'+a]=(SCHEMA[a]&&SCHEMA[a].label)||a);
+    FluentArchivio.mostra('mesiArch',{boxes,eti,titolo:'Fatture caricate, mese per mese'});
+    const host=g('altroveArch'); if(!host) return;
+    FluentArchivio.altrove('recupero',['emesse']).then(recs=>{
+      if(!recs.length){host.innerHTML='';return;}
+      host.innerHTML=FluentArchivio.altroveHTML(recs,{emesse:'Fatture emesse'});
+      host.onclick=e=>{
+        const b=e.target.closest('[data-fa-usa]'); if(!b) return;
+        b.disabled=true; b.textContent='Apro…';
+        FluentArchivio.prendi(b.dataset.faUsa).then(x=>{
+          if(!x) return;
+          FluentArchivio.applicato('recupero',x.rec.id);
+          handleFile(x.file);
+        });
+      };
+    });
+  }
+
   function handleFile(file){
     g('rcHint').classList.remove('on');
     const co=uploadTarget||active;
@@ -1836,11 +2227,14 @@ select.rc-edit{cursor:pointer}
         rebuildCompany(co,file.name,L.fc,L.fat,{from:L.from,fatM:L.fatM,hist:L.hist}); });
     let letto=null;
     return FluentUp.chiedi([file],{
+      app:'recupero', box:'emesse|'+co,
       titolo:'Fatture emesse · recupero crediti',
       dove:'insoluto di ogni cliente di ' + co,
       che:'L&#39;esportazione delle fatture emesse. I clienti «Perso» restano come sono, e le fatture prima della data in cui comincia il file non vengono toccate.',
       tendine:false,
-      extra:(f)=>leggiRc(f).then(L=>{letto=L;return riepilogoRc(f,L,co);})
+      extra:(f,l)=>leggiRc(f).then(L=>{letto=L;
+        if(l && L.mesiCoperti) l.mesiNoti=L.mesiCoperti;
+        return riepilogoRc(f,L,co);})
     }).then(si=>{
       if(!si||!letto)return;
       if(letto.errore)return hint(letto.errore);
@@ -1978,7 +2372,8 @@ select.rc-edit{cursor:pointer}
       ['dragenter','dragover'].forEach(ev=>box.addEventListener(ev,e=>{e.preventDefault();box.classList.add('over');}));
       ['dragleave','drop'].forEach(ev=>box.addEventListener(ev,e=>{e.preventDefault();box.classList.remove('over');}));
       box.addEventListener('drop',e=>{const f=e.dataTransfer.files[0];if(f){uploadTarget=k;handleFile(f);}});
-      wrap.appendChild(box);});}
+      wrap.appendChild(box);});
+    disegnaArchivio();}
 
   /* ---- reconcile ---- */
   function openRec(fileName,fc){const list=state[active];const recs=reconcile(fc,list);
