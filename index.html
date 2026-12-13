@@ -7,6 +7,115 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
 /* =========================================================================
+   FLUENT · IL BOTTONE CASA
+   Da ogni app si torna all'elenco di tutte le app con un clic.
+
+   Le app stanno in cartelle diverse (Fluent, FluentMagazzino,
+   Recupero-Crediti), quindi un percorso relativo cambierebbe da app ad
+   app: l'indirizzo è scritto per intero una volta sola, qui.
+
+   Il bottone va dentro l'intestazione dell'app, dove ce n'è una: ogni app
+   ha la sua, e un bottone che galleggia sopra la pagina finirebbe prima o
+   poi sopra qualcosa. Solo se non trova niente a cui agganciarsi si mette
+   da solo in alto a sinistra.
+   ========================================================================= */
+(function(){
+"use strict";
+if (window.FluentCasa) return;
+
+const CASA = "https://omarbo98.github.io/Fluent/";
+
+/* dove attaccarlo, app per app: il primo che esiste vince */
+const GANCI = [
+  "#ffCasa",            /* se l'app ha preparato un posto, si usa quello */
+  "header.ff-bar .ff-bar-top",
+  "header.testata .testata-lato",
+  "header.ff-top .ff-brand",
+  "header.im-top .im-id",
+  ".topbar .topbar-in .brand",
+  "aside.rail .brand",  /* Recupero crediti: la colonna di sinistra */
+  "header", ".head"
+];
+
+function stile(){
+  if (document.getElementById("fcasa-css")) return;
+  const s = document.createElement("style");
+  s.id = "fcasa-css";
+  s.textContent = `
+.fcasa{display:inline-flex;align-items:center;gap:6px;font-family:ui-sans-serif,system-ui,
+  "Segoe UI",Inter,Roboto,sans-serif;font-size:12.5px;font-weight:550;line-height:1;
+  padding:6px 11px 6px 9px;border-radius:999px;border:1px solid rgba(15,23,32,.14);
+  background:#fff;color:#0f1720;text-decoration:none;cursor:pointer;white-space:nowrap;
+  box-shadow:0 1px 2px rgba(15,23,32,.05);transition:border-color .12s,background .12s}
+.fcasa:hover{border-color:#0a8a66;color:#076b50;background:#f3faf7}
+.fcasa svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2;
+  stroke-linecap:round;stroke-linejoin:round;flex:none}
+.fcasa.sola{position:fixed;top:10px;left:10px;z-index:9998}
+/* su schermo stretto resta solo la casetta */
+@media(max-width:640px){.fcasa span{display:none}.fcasa{padding:6px 8px}}`;
+  document.head.appendChild(s);
+}
+
+function bottone(){
+  const a = document.createElement("a");
+  a.className = "fcasa";
+  a.href = CASA;
+  a.title = "Torna alla pagina con tutte le app Fluent";
+  a.innerHTML = `<svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/>
+    <path d="M5 9.5V20h14V9.5"/><path d="M10 20v-6h4v6"/></svg><span>Tutte le app</span>`;
+  return a;
+}
+
+/* Un'intestazione può essere nascosta: la Panoramica, finché non ci sono
+   dati, tiene la sua barra a display:none, e proprio lì il bottone serve.
+   Quindi: se il posto dov'è finito non si vede, il bottone si stacca e si
+   mette da solo in alto a sinistra; se quel posto ricompare, ci torna. */
+function visibile(el){
+  return !!(el && el.offsetParent !== null && el.getBoundingClientRect().height > 0);
+}
+function metti(){
+  if (document.querySelector(".fcasa")) return;
+  stile();
+  const a = bottone();
+  let host = null;
+  for (const sel of GANCI){
+    const h = document.querySelector(sel);
+    if (h){ host = h; break; }
+  }
+  if (!host){
+    a.classList.add("sola");
+    document.body.appendChild(a);
+    return a;
+  }
+  const sistema = () => {
+    if (visibile(host)){
+      if (a.parentElement !== host || a.classList.contains("sola")){
+        a.classList.remove("sola");
+        host.insertBefore(a, host.firstChild);
+      }
+    } else if (!a.classList.contains("sola")){
+      a.classList.add("sola");
+      document.body.appendChild(a);
+    }
+  };
+  host.insertBefore(a, host.firstChild);
+  sistema();
+  /* l'intestazione può comparire o sparire mentre l'app lavora */
+  try {
+    if (window.ResizeObserver) new ResizeObserver(sistema).observe(host);
+    else setInterval(sistema, 1500);
+  } catch(e){}
+  return a;
+}
+
+window.FluentCasa = { metti, url:CASA };
+if (document.readyState === "loading")
+  document.addEventListener("DOMContentLoaded", metti);
+else metti();
+})();
+</script>
+<script>
+/* =========================================================================
    FLUENT · ARCHIVIO DEI FILE
    Un file caricato in un'app ce l'hanno tutte le app che hanno quel box.
 
