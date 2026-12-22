@@ -7,6 +7,393 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
 /* =========================================================================
+   FLUENT · IL DEPOSITO
+   Ogni file che entra in una qualsiasi delle app finisce anche su Drive,
+   in una cartella sola, ordinata, con un nome che si capisce.
+
+   Il nome glielo diamo noi. Il gestionale esporta roba come
+   «export - 2026-10-12T124056.510 san.xls», che fra sei mesi non dice
+   niente a nessuno; nel deposito quel file si chiama
+   «2026-10 Sanitech — Estratto conto.xls». Il nome si ricava da dove il
+   file è stato caricato: il riquadro dice che cos'è, l'azienda e i mesi
+   vengono con lui.
+
+   La cartella:
+       FluentFinance — Archivio/
+         2026/
+           2026-11 novembre/
+             2026-11 NSA — Fatture emesse.xlsx
+             2026-11 NSA — Buste paga.pdf
+             2026-11 Sanitech — Elenco interventi.xlsx
+         Senza mese/
+             Listino imponibili.xlsx
+
+   Un mese per cartella, l'azienda nel nome: aprendo novembre si vede in
+   un colpo che cosa c'è e che cosa manca, che è la stessa domanda a cui
+   risponde la striscia delle settimane nel previsionale.
+
+   I byte non si copiano: li ha già l'archivio in IndexedDB. Qui si tiene
+   solo il segno di quali sono già partiti, e chi non è partito aspetta in
+   coda — sul telefono non parte niente, perché lì i file veri non ci sono.
+
+   Permesso chiesto a Google: `drive.file`, cioè i soli file creati da
+   queste app. Il resto del Drive non si vede.
+   ========================================================================= */
+(function(){
+"use strict";
+if (window.FluentDeposito) return;
+
+const G = {
+  CLIENT: "458486401938-231n70j1690ri69dien3rrbcom7rdt17.apps.googleusercontent.com",
+  SCOPE: "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.email",
+  AMMESSI: ["boscomar98@gmail.com", "aleccigiovanni@gmail.com", "bsmedcom@gmail.com"],
+  RADICE: "FluentFinance — Archivio"
+};
+
+const K = "fluent_deposito";
+const D = { token:null, email:null, tc:null, stato:"spento", nota:"", radice:null,
+            lavoro:false, ultimo:null, host:null, cartelle:{} };
+
+const esc = s => String(s == null ? "" : s)
+  .replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+
+function conf(){ try { return JSON.parse(localStorage.getItem(K) || "{}"); } catch(e){ return {}; } }
+function confScrivi(o){
+  try { localStorage.setItem(K, JSON.stringify(Object.assign(conf(), o))); } catch(e){}
+}
+
+/* ─────────────── come si chiamano le cose ─────────────── */
+/* Il riquadro da cui un file entra dice che cos'è. Questa è la sola
+   tabella da toccare quando nasce un riquadro nuovo. */
+const NOMI = {
+  "emesse":       "Fatture emesse",
+  "ricevute":     "Fatture ricevute",
+  "fatture-pdf":  "Fatture in PDF",
+  "interventi":   "Elenco interventi",
+  "listino":      "Listino imponibili",
+  "banca":        "Estratto conto",
+  "consumi":      "Consumo prodotti",
+  "materiali":    "Listino materiale",
+  "presenze":     "Presenze",
+  "buste":        "Buste paga",
+  "bonifici":     "Bonifici",
+  "prospetto":    "Prospetto contabile",
+  "f24":          "F24",
+  "inventario":   "Inventario magazzino",
+  "ddt":          "DDT e bolle"
+};
+const MESI = ["gennaio","febbraio","marzo","aprile","maggio","giugno",
+              "luglio","agosto","settembre","ottobre","novembre","dicembre"];
+
+/* Drive non vuole la barra nei nomi, e il resto lo teniamo pulito a mano:
+   un nome con dentro due punti o un asterisco si scarica male su Windows. */
+function pulisci(s){
+  return String(s || "").replace(/[\\/:*?"<>|]/g, "-").replace(/\s+/g, " ").trim();
+}
+function estensione(nome){
+  const m = String(nome || "").match(/\.([A-Za-z0-9]{1,6})$/);
+  return m ? "." + m[1].toLowerCase() : "";
+}
+
+/* Da un record d'archivio al nome e alla cartella. */
+function battesimo(rec){
+  const pezzi = String(rec.box || "").split("|");
+  const box = pezzi[0];
+  const quale = pezzi.slice(1).join(" ").trim();        /* azienda, o cassa */
+  const che = NOMI[box] || box || "Documento";
+  const mesi = (rec.mesi || []).filter(m => /^\d{4}-\d{2}$/.test(m)).sort();
+  const primo = mesi[0] || null;
+
+  /* «2026-06 Buste paga», non «2026-06 — Buste paga»: il trattino separa
+     l'azienda da che cosa e', e senza azienda non separa niente. */
+  let nome = "";
+  if (primo) nome += primo + " ";
+  if (quale) nome += pulisci(quale) + " — ";
+  nome += che;
+  if (mesi.length > 1) nome += " (" + mesi.length + " mesi)";
+  nome = pulisci(nome) + estensione(rec.nome);
+
+  /* la cartella: anno / mese, oppure «Senza mese» per quello che un mese
+     non ce l'ha — i listini, l'inventario, le anagrafiche */
+  const dove = primo
+    ? [primo.slice(0,4), primo + " " + MESI[+primo.slice(5,7) - 1]]
+    : ["Senza mese"];
+
+  return { nome, dove, descrizione:
+    "Caricato in " + (rec.da || "una delle app") + " nel riquadro «" + box + "»" +
+    (mesi.length ? " · mesi: " + mesi.join(", ") : "") +
+    " · nome originale: " + (rec.nome || "—") +
+    " · depositato il " + new Date().toLocaleString("it-IT") };
+}
+
+/* ─────────────── Google ─────────────── */
+function script(src){
+  return new Promise((ok, no) => {
+    if (document.querySelector('script[data-dep="' + src + '"]')) return ok();
+    const s = document.createElement("script");
+    s.src = src; s.async = true; s.defer = true; s.setAttribute("data-dep", src);
+    s.onload = () => ok();
+    s.onerror = () => no(new Error("non riesco a caricare la libreria di Google"));
+    document.head.appendChild(s);
+  });
+}
+function stato(st, nota){ D.stato = st; D.nota = nota || ""; disegna(); }
+
+function client(){
+  if (!D.tc){
+    D.tc = google.accounts.oauth2.initTokenClient({
+      client_id: G.CLIENT, scope: G.SCOPE,
+      callback: r => {
+        if (r.error){
+          /* `prompt:none` fallisce quando il consenso non c'è ancora: non è
+             un errore da mostrare, è solo «devi entrare una volta a mano» */
+          if (D.silenzio){ D.silenzio = false; stato("spento"); return; }
+          stato("errore", r.error); return;
+        }
+        D.token = r.access_token; D.silenzio = false;
+        chiEntra();
+      }
+    });
+  }
+  return D.tc;
+}
+function entra(silenzioso){
+  return script("https://accounts.google.com/gsi/client").then(() => {
+    if (!window.google || !google.accounts || !google.accounts.oauth2)
+      throw new Error("la libreria di accesso Google non si è caricata");
+    D.silenzio = !!silenzioso;
+    if (!silenzioso) stato("entro");
+    client().requestAccessToken(silenzioso ? { prompt:"none" } : {});
+  }).catch(e => { if (!silenzioso) stato("errore", e.message); });
+}
+function api(url, o){
+  o = o || {};
+  o.headers = Object.assign({ Authorization:"Bearer " + D.token }, o.headers || {});
+  return fetch(url, o).then(r => {
+    if (r.status === 401){ D.token = null; const e = new Error("sessione scaduta"); e.auth = 1; throw e; }
+    if (!r.ok) return r.text().then(t => { throw new Error("Google " + r.status + ": " + t.slice(0,110)); });
+    return r;
+  });
+}
+function chiEntra(){
+  return api("https://www.googleapis.com/oauth2/v3/userinfo").then(r => r.json())
+    .then(u => {
+      D.email = (u && u.email || "").toLowerCase();
+      if (G.AMMESSI.length && G.AMMESSI.indexOf(D.email) < 0){
+        D.token = null; stato("nega", "Questo indirizzo non è fra quelli autorizzati."); return;
+      }
+      confScrivi({ entrato:1, email:D.email });
+      stato("pronto");
+      return svuota();
+    })
+    .catch(e => stato("errore", e.message));
+}
+function esci(){ D.token = null; D.email = null; confScrivi({ entrato:0 }); stato("spento"); }
+
+/* ─────────────── cartelle ─────────────── */
+const MIME_CART = "application/vnd.google-apps.folder";
+function cercaCartella(nome, dentro){
+  const q = "name='" + String(nome).replace(/'/g,"\\'") + "' and mimeType='" + MIME_CART +
+            "' and trashed=false" + (dentro ? " and '" + dentro + "' in parents" : "");
+  return api("https://www.googleapis.com/drive/v3/files?q=" + encodeURIComponent(q) +
+             "&fields=files(id,name)&pageSize=1").then(r => r.json())
+    .then(j => (j.files && j.files[0]) ? j.files[0].id : null);
+}
+function creaCartella(nome, dentro){
+  const corpo = { name:nome, mimeType:MIME_CART };
+  if (dentro) corpo.parents = [dentro];
+  return api("https://www.googleapis.com/drive/v3/files?fields=id",
+    { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify(corpo) })
+    .then(r => r.json()).then(j => j.id);
+}
+/* trova o crea, e tiene a mente: una cartella la si cerca una volta sola */
+function cartella(nome, dentro){
+  const ch = (dentro || "-") + "/" + nome;
+  if (D.cartelle[ch]) return Promise.resolve(D.cartelle[ch]);
+  return cercaCartella(nome, dentro)
+    .then(id => id || creaCartella(nome, dentro))
+    .then(id => { D.cartelle[ch] = id; return id; });
+}
+function percorso(dove){
+  return cartella(G.RADICE, null).then(radice => {
+    D.radice = radice; confScrivi({ radice });
+    return dove.reduce((p, n) => p.then(gen => cartella(n, gen)), Promise.resolve(radice));
+  });
+}
+
+/* ─────────────── depositare ─────────────── */
+function nomeLibero(nome, dentro){
+  /* Due file per lo stesso mese e lo stesso riquadro capitano davvero: una
+     settimana e poi l'altra. Il secondo non sovrascrive il primo, prende
+     un numero. */
+  const q = "'" + dentro + "' in parents and trashed=false";
+  return api("https://www.googleapis.com/drive/v3/files?q=" + encodeURIComponent(q) +
+             "&fields=files(name)&pageSize=1000").then(r => r.json()).then(j => {
+    const c = {}; (j.files || []).forEach(f => c[f.name] = 1);
+    if (!c[nome]) return nome;
+    const p = nome.lastIndexOf("."), base = p > 0 ? nome.slice(0,p) : nome,
+          est = p > 0 ? nome.slice(p) : "";
+    for (let n = 2; n < 200; n++){ const t = base + " (" + n + ")" + est; if (!c[t]) return t; }
+    return base + " (" + Date.now() + ")" + est;
+  });
+}
+function carica(file, nome, dentro, descrizione){
+  const meta = { name:nome, parents:[dentro], description:descrizione };
+  const bd = "fd" + Math.random().toString(16).slice(2);
+  return file.arrayBuffer().then(buf => {
+    const testa = "--" + bd + "\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n" +
+      JSON.stringify(meta) + "\r\n--" + bd + "\r\nContent-Type: " +
+      (file.type || "application/octet-stream") + "\r\n\r\n";
+    const coda = "\r\n--" + bd + "--";
+    const corpo = new Blob([testa, buf, coda]);
+    return api("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,webViewLink",
+      { method:"POST", headers:{ "Content-Type":"multipart/related; boundary=" + bd }, body:corpo })
+      .then(r => r.json());
+  });
+}
+
+/* i file che non sono ancora partiti, e che da questo dispositivo possono
+   partire: quelli senza byte sono segni arrivati dalla nuvola */
+function coda(){
+  if (!window.FluentArchivio || !FluentArchivio.elenco) return Promise.resolve([]);
+  return FluentArchivio.elenco()
+    .then(v => v.filter(r => !r.dep && !r.altrove))
+    .catch(() => []);
+}
+
+function deposita(rec){
+  if (!D.token) return Promise.resolve(null);
+  return FluentArchivio.prendi(rec.id).then(p => {
+    if (!p || !p.file) return null;                 /* byte non qui: salta */
+    const b = battesimo(rec);
+    return percorso(b.dove)
+      .then(dentro => nomeLibero(b.nome, dentro).then(n => carica(p.file, n, dentro, b.descrizione)))
+      .then(f => FluentArchivio.segnaDep(rec.id, { id:f.id, nome:f.name, quando:Date.now() })
+        .then(() => f));
+  });
+}
+
+let giro = null;
+function svuota(){
+  if (giro) return giro;
+  if (!D.token) return Promise.resolve(0);
+  D.lavoro = true;
+  giro = coda().then(v => {
+    if (!v.length){ return 0; }
+    let fatti = 0;
+    stato("lavoro", "Deposito " + v.length + (v.length === 1 ? " file…" : " file…"));
+    return v.reduce((p, r) => p.then(() =>
+      deposita(r).then(f => { if (f){ fatti++; stato("lavoro", "Depositati " + fatti + " di " + v.length + "…"); } })
+        .catch(e => { if (e.auth) throw e; /* un file storto non ferma gli altri */ })
+    ), Promise.resolve()).then(() => fatti);
+  }).then(n => {
+    D.lavoro = false; giro = null; D.ultimo = new Date();
+    stato("pronto", n ? ("Depositati " + n + (n === 1 ? " file" : " file")) : "");
+    return n;
+  }).catch(e => {
+    D.lavoro = false; giro = null;
+    if (e.auth){ entra(true); return 0; }
+    stato("errore", e.message); return 0;
+  });
+  return giro;
+}
+
+/* ─────────────── il riquadro ─────────────── */
+function stile(){
+  if (document.getElementById("fd-css")) return;
+  const s = document.createElement("style");
+  s.id = "fd-css";
+  s.textContent = `
+.fd-box{margin-top:14px;border:1px solid #e3e8ec;border-radius:11px;background:#fff;padding:13px 15px;
+  font-family:ui-sans-serif,system-ui,"Segoe UI",Inter,Roboto,sans-serif;color:#0f1720}
+.fd-t{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-bottom:6px}
+.fd-t h4{margin:0;font-size:14px;font-weight:650;letter-spacing:-.01em}
+.fd-p{font-size:11px;font-weight:650;padding:2px 8px;border-radius:999px;text-transform:uppercase;letter-spacing:.05em}
+.fd-p.ok{background:#e7f4ef;color:#076b50}
+.fd-p.att{background:#fdf3e4;color:#b4690e}
+.fd-p.no{background:#fdeceb;color:#b42318}
+.fd-p.off{background:#f1f4f6;color:#7a8792}
+.fd-d{font-size:12.5px;color:#44525f;line-height:1.5;margin:0 0 10px}
+.fd-r{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.fd-b{appearance:none;border:1px solid #cdd6dd;background:#fff;color:#0f1720;font-family:inherit;
+  font-size:13px;padding:7px 13px;border-radius:8px;cursor:pointer;font-weight:550}
+.fd-b:hover{border-color:#0a8a66;color:#076b50}
+.fd-b.si{background:#0a8a66;border-color:#0a8a66;color:#fff}
+.fd-b.si:hover{background:#076b50}
+.fd-n{font-size:11.5px;color:#7a8792;margin-top:7px}
+.fd-a{color:#076b50;font-size:12px;text-decoration:none;border-bottom:1px solid #bfe0d5}`;
+  document.head.appendChild(s);
+}
+const PAST = { spento:["off","non collegato"], entro:["att","entro…"], lavoro:["att","deposito…"],
+               pronto:["ok","in pari"], errore:["no","errore"], nega:["no","non autorizzato"] };
+
+let inCoda = null;
+function disegna(){
+  const box = document.getElementById(D.host || "fdDeposito");
+  if (!box) return;
+  stile();
+  const [cl, et] = PAST[D.stato] || PAST.spento;
+  const dentro = !!D.token;
+  const n = inCoda == null ? null : inCoda;
+  const link = conf().radice
+    ? `<a class="fd-a" href="https://drive.google.com/drive/folders/${esc(conf().radice)}" target="_blank" rel="noopener">apri la cartella su Drive</a>` : "";
+  box.innerHTML = `<div class="fd-box">
+    <div class="fd-t"><h4>Copia ordinata su Drive</h4>
+      <span class="fd-p ${cl}">${et}</span>
+      ${dentro && D.email ? `<span class="fd-n" style="margin:0">${esc(D.email)}</span>` : ""}</div>
+    <p class="fd-d">Ogni file che carichi finisce anche in <b>${esc(G.RADICE)}</b> sul tuo Drive,
+      in una cartella per mese e con un nome che si capisce — «2026-11 NSA — Fatture emesse»
+      invece del nome che gli dà il gestionale.
+      ${n ? `<b>${n}</b> ${n === 1 ? "file aspetta" : "file aspettano"} di essere ${n === 1 ? "depositato" : "depositati"}.` : ""}</p>
+    <div class="fd-r">
+      ${dentro
+        ? `<button class="fd-b si" data-fd="ora">Deposita adesso</button>
+           <button class="fd-b" data-fd="esci">Esci</button> ${link}`
+        : `<button class="fd-b si" data-fd="entra">Entra con Google</button> ${link}`}
+    </div>
+    ${D.nota ? `<div class="fd-n">${esc(D.nota)}</div>` : ""}
+  </div>`;
+  box.onclick = e => {
+    const b = e.target.closest("[data-fd]"); if (!b) return;
+    if (b.dataset.fd === "entra") entra(false);
+    else if (b.dataset.fd === "esci") esci();
+    else if (b.dataset.fd === "ora") svuota();
+  };
+}
+function contaCoda(){
+  coda().then(v => { const n = v.length; if (n !== inCoda){ inCoda = n; disegna(); } });
+}
+
+/* ─────────────── l'avvio ─────────────── */
+const FluentDeposito = {
+  init(opz){
+    opz = opz || {};
+    D.host = opz.host || "fdDeposito";
+    disegna(); contaCoda();
+    if (conf().entrato) entra(true);
+    /* un file appena entrato parte da solo: il deposito è «contestuale»,
+       non una cosa da ricordarsi di fare */
+    if (window.FluentArchivio && !FluentArchivio._dep){
+      FluentArchivio._dep = true;
+      const vecchio = FluentArchivio.registra.bind(FluentArchivio);
+      FluentArchivio.registra = o => vecchio(o).then(id => {
+        if (id) setTimeout(() => { contaCoda(); if (D.token) svuota(); }, 60);
+        return id;
+      });
+    }
+    setInterval(contaCoda, 20000);
+  },
+  mostra(hostId){ if (hostId) D.host = hostId; disegna(); contaCoda(); },
+  svuota, coda, battesimo,
+  stato(){ return { stato:D.stato, email:D.email, radice:conf().radice, coda:inCoda }; }
+};
+window.FluentDeposito = FluentDeposito;
+/* il deposito parte anche qui: i file di questa app vanno nella stessa cartella */
+if (window.FluentDeposito) FluentDeposito.init({ host:'fdDeposito' });
+})();
+</script>
+<script>
+/* =========================================================================
    FLUENT · IL BOTTONE CASA
    Da ogni app si torna all'elenco di tutte le app con un clic.
 
@@ -240,6 +627,36 @@ const FluentArchivio = {
       .catch(() => null);
   },
 
+  /* Il segno che un file e' gia' finito nel deposito su Drive.
+     Sta sul record e non in un elenco a parte: cosi' cancellando il file
+     se ne va anche il segno, e non resta a dire che qualcosa e' partito
+     quando quel qualcosa non c'e' piu'. */
+  segnaDep(id, dep){
+    /* leggere e riscrivere in due transazioni invece che in una: `req` e'
+       un marcatore per `tx`, non una promessa, e dentro la stessa
+       transazione non si puo' incatenare. Nessuno scrive lo stesso record
+       nello stesso istante, quindi due giri vanno bene. */
+    return tx("readonly", s => req(s.get(id)))
+      .then(r => {
+        if (!r) return false;
+        r.dep = dep;
+        return tx("readwrite", s => s.put(r)).then(() => true);
+      })
+      .catch(() => false);
+  },
+
+  /* Il segno di un file che sta su un altro dispositivo.
+     Serve alla nuvola: sul telefono i file veri non arrivano (pesano, e lì
+     non servono), ma la griglia dei mesi deve lo stesso sapere che quel
+     documento esiste e quali mesi copre. Un segno senza byte dentro. */
+  registraSegno(r){
+    if (!r || !r.id) return Promise.resolve(null);
+    const rec = { id:r.id, box:r.box, nome:r.nome, peso:r.peso || 0, tipo:r.tipo || "",
+                  quando:r.quando || Date.now(), da:r.da || "", mesi:r.mesi || [],
+                  dati:null, altrove:true };
+    return tx("readwrite", s => s.put(rec)).then(() => r.id).catch(() => null);
+  },
+
   /* tutto quello che c'è, eventualmente solo per certi box */
   elenco(boxes){
     return tx("readonly", s => req(s.getAll()))
@@ -257,7 +674,7 @@ const FluentArchivio = {
 
   prendi(id){
     return tx("readonly", s => req(s.get(id)))
-      .then(r => r ? { rec:r, file:new File([r.dati], r.nome, {type:r.tipo}) } : null)
+      .then(r => (r && r.dati) ? { rec:r, file:new File([r.dati], r.nome, {type:r.tipo}) } : null)
       .catch(() => null);
   },
 
@@ -2313,6 +2730,11 @@ select.rc-edit{cursor:pointer}
     const eti={}; aziende.forEach(a=>eti['emesse|'+a]=(SCHEMA[a]&&SCHEMA[a].label)||a);
     FluentArchivio.mostra('mesiArch',{boxes,eti,titolo:'Fatture caricate, mese per mese'});
     const host=g('altroveArch'); if(!host) return;
+    if(!g('fdDeposito')){
+      const d=document.createElement('div'); d.id='fdDeposito';
+      host.parentNode.insertBefore(d, host);
+    }
+    if(window.FluentDeposito) FluentDeposito.mostra('fdDeposito');
     FluentArchivio.altrove('recupero',['emesse']).then(recs=>{
       if(!recs.length){host.innerHTML='';return;}
       host.innerHTML=FluentArchivio.altroveHTML(recs,{emesse:'Fatture emesse'});
