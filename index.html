@@ -1033,6 +1033,19 @@ function stile(){
 .fup-m.ok{background:#e7f4ef;border:1px solid #bfe3d6;color:#076b50}
 .fup-m.att{background:#fdf3e4;border:1px solid #f0dcb8;color:#b4690e}
 .fup-m.no{background:#fdeceb;border:1px solid #f3cfcc;color:#b42318}
+.fup-q{border:1px solid #dbe5ec;border-radius:10px;padding:12px 14px;margin:0 0 14px;background:#fbfcfd}
+.fup-qh{font-size:11px;font-weight:650;color:#44525f;text-transform:uppercase;letter-spacing:.06em;margin-bottom:8px}
+.fup-parole{font-size:17px;font-weight:650;letter-spacing:-.01em;margin:0 0 9px;color:#0f1720}
+.fup-anno{margin:0 0 8px}
+.fup-anno>i{display:block;font-style:normal;font-size:11px;font-weight:650;color:#7a8792;
+  letter-spacing:.06em;margin:0 0 4px}
+.fup-per{border-top:1px solid #e9eef2;margin-top:10px;padding-top:10px}
+.fup-per label{display:flex;align-items:center;gap:7px;font-size:13px;cursor:pointer}
+.fup-per label b{font-weight:600}
+.fup-perrow{display:flex;gap:8px;margin-top:8px}
+.fup-perrow.off{opacity:.45}
+.fup-perrow select{font-family:inherit;font-size:13.5px;padding:6px 9px;border:1px solid #cdd6dd;
+  border-radius:7px;background:#fff;color:#0f1720}
 .fup-mesi{display:grid;grid-template-columns:repeat(auto-fit,minmax(74px,1fr));gap:5px;margin:0 0 14px}
 .fup-mm{border:1px solid #e3e8ec;border-radius:7px;padding:5px 6px;text-align:center;background:#fafbfc}
 .fup-mm.on{background:#e7f4ef;border-color:#bfe3d6}
@@ -1084,6 +1097,84 @@ function mesiYM(letto){
   return Object.keys(s).sort().slice(0, 36);
 }
 
+/* ─────────────────── di che periodo e' questo file ───────────────────
+   Il mese da solo non basta: un file di marzo puo' essere di marzo di
+   quest'anno o di tre anni fa, e la striscia dei dodici mesi li mostrava
+   uguali. Qui il periodo si legge **con l'anno**, e se la lettura e'
+   sbagliata si corregge prima di applicare. */
+const MESI_LUNGHI = ["gennaio","febbraio","marzo","aprile","maggio","giugno",
+  "luglio","agosto","settembre","ottobre","novembre","dicembre"];
+const ymOggi = () => { const d=new Date();
+  return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0"); };
+
+function periodoDi(letto){
+  const ym = mesiYM(letto);
+  const per = {};                                  /* quante righe per YYYY-MM */
+  let illeggibili = 0, tot = 0;
+  /* chi legge il file da se' (il recupero crediti, per esempio) i mesi li
+     ha gia' contati: si prendono i suoi, non si ricontano male */
+  if (letto.mesiNoti && letto.mesiNoti.length) letto.mesiNoti.forEach(k => { per[k] = per[k] || 0; });
+  if (letto.tipo === "tabella" && letto.iData >= 0){
+    letto.righe.forEach(r => {
+      const d = dataDi(r[letto.iData]);
+      if (!d){ illeggibili++; return; }
+      const k = d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0");
+      per[k] = (per[k] || 0) + 1;
+      if (letto.iImp >= 0){ const n = numeroDi(r[letto.iImp]); if (n != null) tot += n; }
+    });
+  }
+  const anni = [...new Set(ym.map(k => +k.slice(0,4)))].sort();
+  /* il mese principale e' quello con piu' righe: e' quello che il file
+     "e'", anche quando ne sfiora un altro con due righe di coda */
+  let principale = null, max = -1;
+  Object.keys(per).forEach(k => { if (per[k] > max){ max = per[k]; principale = k; } });
+  return { ym, per, anni, principale, illeggibili, tot,
+           righeLette: Object.values(per).reduce((a,b)=>a+b, 0),
+           senzaDate: !ym.length };
+}
+
+/* «marzo 2024», «da gennaio a marzo 2024», «2024 e 2025 · 14 mesi» */
+function periodoInParole(P){
+  if (!P.ym.length) return "";
+  const nome = k => MESI_LUNGHI[+k.slice(5,7) - 1] + " " + k.slice(0,4);
+  if (P.ym.length === 1) return nome(P.ym[0]);
+  const a = P.ym[0], z = P.ym[P.ym.length - 1];
+  if (P.anni.length === 1){
+    const corti = P.ym.map(k => MESI_LUNGHI[+k.slice(5,7) - 1]);
+    if (P.ym.length <= 3) return corti.join(", ") + " " + P.anni[0];
+    return "da " + corti[0] + " a " + corti[corti.length-1] + " " + P.anni[0];
+  }
+  if (P.ym.length <= 4) return P.ym.map(nome).join(", ");
+  return "da " + nome(a) + " a " + nome(z) + " \u00b7 " + P.ym.length + " mesi";
+}
+
+function stripAnno(P, y){
+  return `<div class="fup-anno"><i>${y}</i><div class="fup-mesi">` + MESI.map((nm, i) => {
+    const k = y + "-" + String(i+1).padStart(2,"0");
+    const n = P.per[k] || 0;
+    return `<div class="fup-mm${n ? " on" : ""}"><i>${nm}</i><b>${n || "\u2014"}</b></div>`;
+  }).join("") + `</div></div>`;
+}
+
+/* le tendine per dire «no, questo file e' di...» */
+function sceltaPeriodo(P, opz, k){
+  const ora = new Date().getFullYear();
+  const anni = [...new Set([].concat(P.anni, [ora, ora-1, ora-2, ora-3, ora-4, ora-5, ora-6, ora+1],
+    opz.meseAperto ? [+String(opz.meseAperto).slice(0,4)] : []))].sort((a,b)=>b-a);
+  const forz = P.forza || "";
+  const base = forz || P.principale || opz.meseAperto || ymOggi();
+  const mSel = +base.slice(5,7) - 1, aSel = +base.slice(0,4);
+  return `<div class="fup-per">
+    <label><input type="checkbox" data-fup="forza" data-k="${k}"${forz ? " checked" : ""}>
+      <b>Metti tutto il file in un mese solo</b></label>
+    <div class="fup-perrow${forz ? "" : " off"}">
+      <select data-fup="fmese" data-k="${k}"${forz ? "" : " disabled"}>${
+        MESI_LUNGHI.map((nm,i)=>`<option value="${i}"${i===mSel?" selected":""}>${nm}</option>`).join("")}</select>
+      <select data-fup="fanno" data-k="${k}"${forz ? "" : " disabled"}>${
+        anni.map(y=>`<option value="${y}"${y===aSel?" selected":""}>${y}</option>`).join("")}</select>
+    </div></div>`;
+}
+
 function anteprimaHTML(letto, opz, extra){
   const f = letto.file;
   let h = `<div class="fup-f"><b>${esc(f.name)}</b><span>${peso(f.size)}</span>`;
@@ -1101,28 +1192,42 @@ function anteprimaHTML(letto, opz, extra){
   if (letto.tipo === "tabella" && opz.tendine !== false){
     const opts = (sel) => letto.testate.map((t, i) =>
       `<option value="${i}"${i === sel ? " selected" : ""}>${esc(t)}</option>`).join("");
-    h += `<div class="fup-riga">
+    /* Un file che vale per sempre non ha una data, e chiedergliela fa
+       credere che manchi qualcosa: niente tendina, niente striscia dei
+       mesi, e una riga che dice perche'. */
+    h += `<div class="fup-riga">` + (opz.senzaData ? "" : `
       <div class="fup-d"><label>Colonna della data</label>
-        <select data-fup="data"><option value="-1">— nessuna —</option>${opts(letto.iData)}</select></div>
+        <select data-fup="data"><option value="-1">— nessuna —</option>${opts(letto.iData)}</select></div>`) + `
       <div class="fup-d"><label>Colonna dell'importo</label>
         <select data-fup="imp"><option value="-1">— nessuna —</option>${opts(letto.iImp)}</select></div>
     </div>`;
 
   }
   if (letto.tipo === "tabella"){
-    const m = mesiCoperti(letto);
-    if (m){
-      const tot = m.somma.reduce((a, x) => a + x, 0);
-      const righeLette = m.per.reduce((a, x) => a + x, 0);
-      const anni = Object.keys(m.anni).sort();
-      h += `<div class="fup-m ${m.illeggibili ? "att" : "ok"}">${righeLette} righe con una data valida${
-        tot ? " · " + eur(tot) : ""}${anni.length ? " · " + anni.join(", ") : ""}${
-        m.illeggibili ? " · " + m.illeggibili + " righe senza data leggibile" : ""}</div>`;
-      h += `<div class="fup-mesi">` + MESI.map((nm, i) =>
-        `<div class="fup-mm${m.per[i] ? " on" : ""}"><i>${nm}</i><b>${m.per[i] || "—"}</b></div>`).join("") + `</div>`;
+    if (opz.senzaData){
+      h += `<div class="fup-m ok">${letto.righe.length} righe · <b>vale per tutti i mesi</b>:
+        questo elenco non ha una data e non gliene serve una.</div>`;
     } else {
-      h += `<div class="fup-m att">Senza colonna della data non posso dirti quali mesi copre:
-        guarda le prime righe qui sotto e controlla che siano quelle giuste.</div>`;
+      const P = letto._per || (letto._per = periodoDi(letto));
+      P.forza = letto.forza || "";
+      h += `<div class="fup-q"><div class="fup-qh">Di che periodo \u00e8 questo file</div>`;
+      if (P.senzaDate){
+        h += `<div class="fup-m att">Dentro non ho trovato date leggibili${
+          letto.iData < 0 ? ", e nessuna colonna sembra quella della data" : ""}:
+          dimmi tu di che mese \u00e8, qui sotto.</div>`;
+      } else {
+        h += `<div class="fup-parole">${esc(periodoInParole(P))}</div>`;
+        h += `<div class="fup-m ${P.illeggibili ? "att" : "ok"}">${P.righeLette} righe con una data valida${
+          P.tot ? " \u00b7 " + eur(P.tot) : ""}${
+          P.illeggibili ? " \u00b7 " + P.illeggibili + " righe senza data leggibile" : ""}</div>`;
+        P.anni.forEach(y => { h += stripAnno(P, y); });
+      }
+      h += sceltaPeriodo(P, opz, letto._k);
+      if (letto.forza){
+        h += `<div class="fup-m att">Applicando, <b>tutto il contenuto</b> va in ${
+          esc(MESI_LUNGHI[+letto.forza.slice(5,7)-1] + " " + letto.forza.slice(0,4))}, qualunque data ci sia dentro.</div>`;
+      }
+      h += `</div>`;
     }
 
     h += `<div class="fup-sc"><table class="fup-tab"><thead><tr>` +
@@ -1143,6 +1248,21 @@ function anteprimaHTML(letto, opz, extra){
     h += `<div class="fup-m ok">Il PDF lo legge l'app quando premi Applica: qui posso dirti
       solo che il file si apre${letto.pagine ? ` e ha ${letto.pagine} pagine` : ""}.
       Dopo averlo applicato controlla il riquadro: ti dice riga per riga che cosa ha capito.</div>`;
+  }
+  /* Da un PDF non si leggono date, ma un periodo ce l'ha lo stesso: una
+     busta paga o un F24 di un anno passato devono poter trovare il loro
+     posto senza prima andare a cambiare il mese aperto. */
+  if (letto.tipo === "pdf" && !opz.senzaData){
+    const P = { ym:[], per:{}, anni:[], principale:null, senzaDate:true, forza: letto.forza || "" };
+    h += `<div class="fup-q"><div class="fup-qh">Di che periodo è questo file</div>`
+      + `<div class="fup-m att">Da un PDF non leggo le date: se non è del mese che hai aperto,
+          dimmi tu qual è.</div>`
+      + sceltaPeriodo(P, opz, letto._k);
+    if (letto.forza){
+      h += `<div class="fup-m att">Applicando, va in ${
+        esc(MESI_LUNGHI[+letto.forza.slice(5,7)-1] + " " + letto.forza.slice(0,4))}.</div>`;
+    }
+    h += `</div>`;
   }
   if (letto.tipo === "json"){
     h += `<div class="fup-m att">È un backup: applicarlo <b>sostituisce</b> i dati che ci sono adesso.</div>`;
@@ -1178,6 +1298,7 @@ const FluentUp = {
          apre subito, e «Applica» resta spento finché non ho finito di
          leggere, così non si applica qualcosa che non ho ancora letto */
       const extra = letti.map(() => null);
+      letti.forEach((l, k) => { l._k = k; });
       let inLettura = 0;
 
       const velo = document.createElement("div");
@@ -1234,11 +1355,32 @@ const FluentUp = {
       const tasto = e => { if (e.key === "Escape"){ e.stopPropagation(); chiudi(false); } };
       document.addEventListener("keydown", tasto, true);
       velo.addEventListener("click", e => { if (e.target === velo) chiudi(false); });
+      /* «metti tutto il file in un mese solo»: la spunta accende le due
+         tendine, le tendine scrivono il mese forzato sul file */
+      const leggiForzato = (k) => {
+        const l = letti[k];
+        const sp = velo.querySelector('[data-fup="forza"][data-k="' + k + '"]');
+        if (!sp || !sp.checked){ l.forza = ""; return; }
+        const m = velo.querySelector('[data-fup="fmese"][data-k="' + k + '"]');
+        const a = velo.querySelector('[data-fup="fanno"][data-k="' + k + '"]');
+        const P = l._per || (l._per = periodoDi(l));
+        const base = P.principale || opz.meseAperto || ymOggi();
+        const mm = m ? +m.value : (+base.slice(5,7) - 1);
+        const aa = a ? +a.value : +base.slice(0,4);
+        l.forza = aa + "-" + String(mm + 1).padStart(2, "0");
+      };
       velo.addEventListener("change", e => {
+        const t = e.target.closest("[data-fup]");
+        if (t && t.dataset.fup === "forza"){
+          leggiForzato(+t.dataset.k); ridisegna(); return;
+        }
+        if (t && (t.dataset.fup === "fmese" || t.dataset.fup === "fanno")){
+          leggiForzato(+t.dataset.k); ridisegna(); return;
+        }
         const s = e.target.closest("[data-fup]");
         if (!s || s.tagName !== "SELECT") return;
-        if (s.dataset.fup === "data") letti[0].iData = +s.value;
-        if (s.dataset.fup === "imp")  letti[0].iImp  = +s.value;
+        if (s.dataset.fup === "data"){ letti[0].iData = +s.value; letti[0]._per = null; }
+        if (s.dataset.fup === "imp"){  letti[0].iImp  = +s.value; letti[0]._per = null; }
         /* chi ci usa rilegge il file con le colonne scelte: così il
            riepilogo che mostra è quello vero, non una stima */
         extra[0] = null;
@@ -1252,23 +1394,37 @@ const FluentUp = {
         b.disabled = true; b.textContent = "Applico…";
         /* il file entra nell'archivio comune: così ce l'hanno anche le
            altre app che hanno questo stesso riquadro */
+        /* il periodo confermato: le app lo leggono per sapere dove
+           mettere quello che il file contiene */
+        const periodo = {
+          forza: letti[0] && letti[0].forza ? letti[0].forza : null,
+          mesi: [...new Set([].concat(...letti.map(l => l.forza ? [l.forza] : mesiYM(l))))].sort(),
+          perFile: letti.map(l => ({ nome: l.file && l.file.name,
+                                     forza: l.forza || null, mesi: l.forza ? [l.forza] : mesiYM(l) }))
+        };
+        FluentUp.ultimoPeriodo = periodo;
         if (opz.box && window.FluentArchivio && !opz.nonArchiviare){
           letti.forEach(l => FluentArchivio.registra({
-            box: opz.box, file: l.file, da: opz.app || "", mesi: mesiYM(l)
+            box: opz.box, file: l.file, da: opz.app || "",
+            mesi: l.forza ? [l.forza] : mesiYM(l)
           }));
         }
-        chiudi(true);
+        chiudi(periodo);
       });
       setTimeout(() => { if (!bSi.disabled) bSi.focus(); }, 30);
     }));
   },
+
+  /* L'ultimo periodo confermato nella finestra. Le app che non possono
+     ricevere un secondo argomento lo leggono da qui, subito dopo. */
+  ultimoPeriodo: null,
 
   /* scorciatoia: avvolge una funzione che prende dei file */
   avvolgi(manda, opz){
     return function(files){
       const lista = [...files];
       if (!lista.length) return null;
-      return FluentUp.chiedi(lista, opz).then(si => si ? manda(lista) : null);
+      return FluentUp.chiedi(lista, opz).then(si => si ? manda(lista, si) : null);
     };
   },
 
